@@ -70,9 +70,6 @@ jobs:
     if: always()
     needs: [test, check, check-releaser]
     steps:
-      - run: |
-          if [[ ${{ contains(needs.*.result, 'failure') }} == 'true' || ${{ contains(needs.*.result, 'cancelled') }} == 'true' ]]; then
-            echo "❌ Checks failed"
-            exit 1
-          fi
-          echo "✅ All checks passed"
+      - uses: kiki-ki/actions/status-check@e83b7572eeb1e592c8eea0d52460f87ea66987a5 # v1.0.0
+        with:
+          needs: ${{ toJSON(needs) }}
