@@ -77,7 +77,7 @@ func TestModel_Init(t *testing.T) {
 func TestModel_WindowResize(t *testing.T) {
 	db := setupTestTable(t)
 	m := ui.NewModel(db, []string{"test"}, nil)
-	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, _ := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 
 	sizes := []tea.WindowSizeMsg{
 		{Width: 120, Height: 40},
@@ -96,7 +96,7 @@ func TestModel_ErrorDisplay(t *testing.T) {
 	m := ui.NewModel(db, []string{"test"}, nil)
 
 	updated, _ := m.Update(tea.KeyPressMsg{Text: "INVALID SQL"})
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 
 	view := updated.View().Content
 	if !strings.Contains(view, "Error") {
@@ -104,19 +104,18 @@ func TestModel_ErrorDisplay(t *testing.T) {
 	}
 }
 
-func TestModel_EnterExecutesQuery(t *testing.T) {
+func TestModel_CtrlRExecutesMultilineQuery(t *testing.T) {
 	db := setupTestTable(t)
-	m := ui.NewModel(db, []string{"test"}, nil)
+	m := ui.NewModel(db, nil, nil)
 
-	// Enter executes query but stays in TUI (no quit command)
-	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if cmd != nil {
-		t.Fatal("Enter should not return quit command")
+	updated, _ := m.Update(tea.PasteMsg{Content: "SELECT name\n  FROM test"})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	view := updated.View().Content
+	if !strings.Contains(view, "Alice") || !strings.Contains(view, "Bob") {
+		t.Errorf("expected results from the multiline query, got:\n%s", view)
 	}
 
-	// Result should be nil before Esc
-	model := updated.(ui.Model)
-	if model.Result() != nil {
+	if updated.(ui.Model).Result() != nil {
 		t.Error("Result should be nil before Esc")
 	}
 }
@@ -146,7 +145,7 @@ func TestModel_EscReturnsResult(t *testing.T) {
 			}
 
 			// Execute query first
-			updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 
 			// Esc: output result & quit
 			updated, cmd := updated.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -181,8 +180,8 @@ func TestModel_CellDetail(t *testing.T) {
 	m := ui.NewModel(db, []string{"test"}, nil)
 
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // Execute query
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})   // Switch to TABLE mode
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}) // Execute query
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})            // Switch to TABLE mode
 	view := updated.View().Content
 
 	if !strings.Contains(view, "TABLE") {
@@ -204,8 +203,8 @@ func TestModel_TableNavigation(t *testing.T) {
 	m := ui.NewModel(db, []string{"test"}, nil)
 
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // Execute query
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})   // Switch to TABLE mode
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}) // Execute query
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})            // Switch to TABLE mode
 
 	view := updated.View().Content
 	if !strings.Contains(view, "(1/2, 1/2)") {
@@ -297,7 +296,7 @@ func TestExecuteQuery_UpdatesTable(t *testing.T) {
 	m := ui.NewModel(db, []string{"test"}, nil)
 
 	// Execute query
-	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, _ := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 
 	// Switch to TABLE mode to see table data
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})
@@ -328,7 +327,7 @@ func TestExecuteQuery_SetsErrorOnInvalidSQL(t *testing.T) {
 		updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	}
 	updated, _ = updated.Update(tea.KeyPressMsg{Text: "SELECT * FROM does_not_exist"})
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 
 	view := updated.View().Content
 	if !strings.Contains(view, "Error") {
@@ -342,18 +341,18 @@ func TestModel_ShowsWarnings(t *testing.T) {
 	m := ui.NewModel(db, []string{"test"}, []string{warning})
 
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if view := updated.View().Content; !strings.Contains(view, "Warning: "+warning) {
 		t.Errorf("expected warning in view, got:\n%s", view)
 	}
 
 	updated, _ = updated.Update(tea.KeyPressMsg{Text: "x"})
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if view := updated.View().Content; !strings.Contains(view, "Error:") || strings.Contains(view, "Warning:") {
 		t.Errorf("expected error instead of warning, got:\n%s", view)
 	}
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if view := updated.View().Content; !strings.Contains(view, "Warning: "+warning) {
 		t.Errorf("expected warning back after a successful query, got:\n%s", view)
 	}

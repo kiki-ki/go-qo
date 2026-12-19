@@ -23,7 +23,7 @@ func (m Model) render() string {
 
 	parts := []string{
 		m.renderHeader(),
-		m.textInput.View(),
+		m.queryInput.View(),
 		m.renderError(),
 		"",
 		m.table.View(),

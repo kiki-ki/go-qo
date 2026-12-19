@@ -39,7 +39,8 @@ var (
 		{key: "Esc", message: "quit & output"},
 	}
 	queryModeCommands = slices.Concat(baseModeCommands, []modeCommand{
-		{key: "Enter", message: "query"},
+		{key: "Enter", message: "newline"},
+		{key: "Ctrl+R", message: "run"},
 	})
 	tableModeCommands = slices.Concat(baseModeCommands, []modeCommand{
 		{key: "jk/hl", message: "move"},

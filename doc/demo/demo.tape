@@ -25,11 +25,13 @@ Sleep 2s
 
 Ctrl+U
 Type "SELECT name, city"
-Sleep 1.0s
-Type " FROM tmp"
-Sleep 1.0s
-Type " WHERE age >= 30"
 Enter
+Sleep 1.0s
+Type "FROM tmp"
+Enter
+Sleep 1.0s
+Type "WHERE age >= 30"
+Ctrl+R
 Sleep 1.5s
 
 Tab
@@ -54,7 +56,7 @@ Ctrl+U
 Type "SELECT u.name, o.product, o.amount FROM users u JOIN orders o ON u.id = o.user_id"
 Sleep 1.0s
 
-Enter
+Ctrl+R
 Sleep 1.5s
 
 Tab

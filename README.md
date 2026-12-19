@@ -21,7 +21,7 @@
 
 * **Muscle Memory**: Use the SQL syntax you've known for years.
 * **Pipeline Native**: Reads from `stdin`, writes to `stdout`.
-* **Interactive**: Don't guess the query. See the result, then hit Enter.
+* **Interactive**: Don't guess the query. Edit it across lines, then press Ctrl+R to preview the results.
 
 ## Install
 
@@ -123,7 +123,8 @@ qo --no-header raw.csv -q "SELECT col1, col2 FROM raw"  # Headerless CSV
 | `Tab` | ALL | Switch between Query/Table mode |
 | `Esc` | ALL | Output & Quit |
 | `Ctrl+C` | ALL | Quit (Output nothing) |
-| `Enter` | QUERY | Execute query |
+| `Enter` | QUERY | Insert a new line |
+| `Ctrl+R` | QUERY | Execute query |
 | `↑` `↓` / `j` `k` | TABLE | Scroll rows |
 | `←` `→` / `h` `l` | TABLE | Scroll columns |
 
