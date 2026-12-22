@@ -54,9 +54,9 @@ func (p *Printer) PrintRows(rows *sql.Rows) error {
 
 	switch p.opts.Format {
 	case FormatJSON:
-		return p.printJSON(columns, data)
+		return p.printJSON(uniqueColumnNames(columns), data)
 	case FormatJSONL:
-		return p.printJSONL(columns, data)
+		return p.printJSONL(uniqueColumnNames(columns), data)
 	case FormatCSV:
 		return p.printCSV(columns, data, ',')
 	case FormatTSV:
@@ -124,6 +124,32 @@ func (p *Printer) printTable(columns []string, data [][]any) error {
 	_, _ = fmt.Fprintln(w, t.Render())
 
 	return nil
+}
+
+// uniqueColumnNames renames repeated result columns, such as "id" from both sides
+// of a join, so that formats keyed by column name keep every value.
+func uniqueColumnNames(columns []string) []string {
+	// Reserve every original name before suffixing, so a repeated "id" never
+	// takes "id_2" from a column that already has that name.
+	used := make(map[string]bool, len(columns))
+	for _, col := range columns {
+		used[col] = true
+	}
+
+	seen := make(map[string]bool, len(columns))
+	unique := make([]string, len(columns))
+	for i, col := range columns {
+		name := col
+		if seen[col] {
+			for n := 2; used[name]; n++ {
+				name = fmt.Sprintf("%s_%d", col, n)
+			}
+			used[name] = true
+		}
+		seen[col] = true
+		unique[i] = name
+	}
+	return unique
 }
 
 // rowToMap converts a row to a map with column names as keys.
