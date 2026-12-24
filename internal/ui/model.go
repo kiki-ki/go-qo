@@ -93,6 +93,8 @@ func newQueryInput(tableNames []string) textarea.Model {
 	input.CharLimit = inputCharLimit
 	input.SetWidth(inputInitialWidth)
 	input.SetHeight(inputInitialHeight)
+	input.KeyMap.InsertNewline.SetKeys("alt+enter")
+	input.KeyMap.InsertNewline.SetHelp("alt+enter", "insert newline")
 
 	if len(tableNames) > 0 {
 		input.SetValue(fmt.Sprintf("SELECT * FROM %s LIMIT %d", tableNames[0], defaultQueryLimit))
@@ -172,7 +174,8 @@ func (m *Model) updateComponents(msg tea.Msg) []tea.Cmd {
 func (m *Model) handleWindowResize(msg tea.WindowSizeMsg) {
 	m.width = msg.Width
 	m.height = msg.Height
-	inputHeight := min(inputInitialHeight, max(1, msg.Height-tableHeightOffset))
+	// Reserve the table's two header rows and one data row where possible.
+	inputHeight := min(inputInitialHeight, max(1, msg.Height-tableHeightOffset-2))
 	m.table.SetHeight(max(1, msg.Height-tableHeightOffset-(inputHeight-1)))
 	m.queryInput.SetWidth(msg.Width - inputWidthOffset)
 	m.queryInput.SetHeight(inputHeight)
@@ -192,7 +195,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return nil, true
 
-	case "ctrl+r":
+	case "enter":
 		if m.mode == ModeQuery {
 			m.executeQuery()
 		}
