@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"image/color"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -36,15 +35,13 @@ var (
 
 // styles holds the styles that depend on the terminal background.
 type styles struct {
-	colorBase color.Color
-	textBase  lipgloss.Style
+	textBase lipgloss.Style
 }
 
 func newStyles(isDark bool) styles {
 	base := lipgloss.LightDark(isDark)(lipgloss.Color("0"), lipgloss.Color("15")) // black/white
 	return styles{
-		colorBase: base,
-		textBase:  lipgloss.NewStyle().Foreground(base),
+		textBase: lipgloss.NewStyle().Foreground(base),
 	}
 }
 
