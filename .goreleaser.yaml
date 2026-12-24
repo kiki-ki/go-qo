@@ -24,9 +24,7 @@ archives:
       - README.md
 
 release:
-  # Re-running a release replaces its artifacts instead of failing on the
-  # names that are already uploaded.
-  mode: replace
+  replace_existing_artifacts: true
 
 homebrew_casks:
   - repository:
