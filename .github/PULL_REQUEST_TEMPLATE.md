@@ -1,4 +1,4 @@
-<!-- Closes: full URL of the related issue. Delete this line if there is none. -->
+Closes: <!-- Issue URL. Use `Ref:` if the issue should stay open, or delete this line if there is none. -->
 
 ## Intent
 
