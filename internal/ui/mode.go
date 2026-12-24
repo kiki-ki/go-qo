@@ -35,11 +35,12 @@ func (m Mode) CommandsHint() string {
 
 var (
 	baseModeCommands = []modeCommand{
-		{key: "Tab", message: "switch mode"},
-		{key: "Esc", message: "quit & output"},
+		{key: "Tab", message: "mode"},
+		{key: "Esc", message: "output"},
 	}
 	queryModeCommands = slices.Concat(baseModeCommands, []modeCommand{
-		{key: "Enter", message: "query"},
+		{key: "Enter", message: "run"},
+		{key: "Alt+Enter", message: "newline"},
 	})
 	tableModeCommands = slices.Concat(baseModeCommands, []modeCommand{
 		{key: "jk/hl", message: "move"},

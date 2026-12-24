@@ -54,8 +54,9 @@ const (
 
 // Input component settings.
 const (
-	inputCharLimit    = 1000 // max characters in query input
-	inputInitialWidth = 100  // initial width before window resize
+	inputCharLimit     = 1000 // max characters in query input
+	inputInitialWidth  = 100  // initial width before window resize
+	inputInitialHeight = 3    // editor rows on a full-size terminal
 )
 
 // Initial table settings (before data is loaded).

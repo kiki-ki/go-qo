@@ -25,10 +25,12 @@ Sleep 2s
 
 Ctrl+U
 Type "SELECT name, city"
+Alt+Enter
 Sleep 1.0s
-Type " FROM tmp"
+Type "FROM tmp"
+Alt+Enter
 Sleep 1.0s
-Type " WHERE age >= 30"
+Type "WHERE age >= 30"
 Enter
 Sleep 1.5s
 

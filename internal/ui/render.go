@@ -23,7 +23,7 @@ func (m Model) render() string {
 
 	parts := []string{
 		m.renderHeader(),
-		m.textInput.View(),
+		m.queryInput.View(),
 		m.renderError(),
 		"",
 		m.table.View(),
@@ -52,11 +52,13 @@ func (m Model) render() string {
 
 // renderHeader builds the header line with mode and hints.
 func (m Model) renderHeader() string {
-	return fmt.Sprintf(
-		" [%s] %s",
-		styleTextAccent.Render(string(m.mode)),
-		styleTextMuted.Render(m.mode.CommandsHint()),
-	)
+	prefix := fmt.Sprintf(" [%s] ", styleTextAccent.Render(string(m.mode)))
+	hint := m.mode.CommandsHint()
+	if m.mode == ModeQuery && m.width > 0 {
+		// Keep the longer query shortcuts inside the frame on narrow terminals.
+		hint = output.Truncate(hint, max(1, m.width-framePadding-lipgloss.Width(prefix)))
+	}
+	return prefix + styleTextMuted.Render(hint)
 }
 
 // renderCellDetail returns the full content of the selected cell with position info.

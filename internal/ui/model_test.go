@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/kiki-ki/go-qo/internal/testutil"
 	"github.com/kiki-ki/go-qo/internal/ui"
@@ -91,6 +92,34 @@ func TestModel_WindowResize(t *testing.T) {
 	}
 }
 
+func TestModel_ShortTerminalShowsResults(t *testing.T) {
+	db := setupTestTable(t)
+	for _, height := range []int{13, 14, 15, 24} {
+		m := ui.NewModel(db, []string{"test"}, nil)
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+		updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if !strings.Contains(updated.View().Content, "Alice") {
+			t.Errorf("no result row visible at height %d", height)
+		}
+	}
+}
+
+func TestModel_QueryHeaderFitsNarrowTerminal(t *testing.T) {
+	db := setupTestTable(t)
+	for _, width := range []int{63, 65, 70, 77, 80} {
+		m := ui.NewModel(db, []string{"test"}, nil)
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		view := updated.View().Content
+		if got := lipgloss.Width(view); got > width {
+			t.Errorf("frame width %d exceeds terminal width %d", got, width)
+		}
+		if width >= 70 && !strings.Contains(view, "Alt+Enter: newline") {
+			t.Errorf("newline shortcut not visible at width %d", width)
+		}
+	}
+}
+
 func TestModel_ErrorDisplay(t *testing.T) {
 	db := setupTestTable(t)
 	m := ui.NewModel(db, []string{"test"}, nil)
@@ -104,20 +133,23 @@ func TestModel_ErrorDisplay(t *testing.T) {
 	}
 }
 
-func TestModel_EnterExecutesQuery(t *testing.T) {
+func TestModel_EnterExecutesMultilineQuery(t *testing.T) {
 	db := setupTestTable(t)
-	m := ui.NewModel(db, []string{"test"}, nil)
+	m := ui.NewModel(db, nil, nil)
 
-	// Enter executes query but stays in TUI (no quit command)
-	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if cmd != nil {
-		t.Fatal("Enter should not return quit command")
+	updated, _ := m.Update(tea.PasteMsg{Content: "SELECT name\n  FROM test"})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	view := updated.View().Content
+	if !strings.Contains(view, "Alice") || !strings.Contains(view, "Bob") {
+		t.Errorf("expected results from the multiline query, got:\n%s", view)
 	}
 
-	// Result should be nil before Esc
-	model := updated.(ui.Model)
-	if model.Result() != nil {
+	if updated.(ui.Model).Result() != nil {
 		t.Error("Result should be nil before Esc")
+	}
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if result := updated.(ui.Model).Result(); result == nil || result.Query != "SELECT name\n  FROM test" {
+		t.Errorf("Enter changed the query: got %#v", result)
 	}
 }
 

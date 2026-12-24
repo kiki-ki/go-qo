@@ -4,9 +4,10 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 
 	"charm.land/bubbles/v2/table"
-	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -21,7 +22,7 @@ type Model struct {
 	db         *sql.DB
 	mode       Mode
 	table      table.Model
-	textInput  textinput.Model
+	queryInput textarea.Model
 	styles     styles
 	err        error
 	width      int
@@ -47,28 +48,31 @@ func NewModel(db *sql.DB, tableNames, warnings []string) Model {
 		db:         db,
 		mode:       ModeQuery,
 		table:      newTable(),
-		textInput:  newTextInput(tableNames),
+		queryInput: newQueryInput(tableNames),
 		tableState: NewTableState(),
 		tableNames: tableNames,
 		warnings:   warnings,
 	}
 	// Dark until the terminal answers the background color query.
-	m.applyStyles(newStyles(true))
+	m.applyStyles(true)
 	return m
 }
 
 // applyStyles sets the styles of the model and its sub-components.
-func (m *Model) applyStyles(s styles) {
+func (m *Model) applyStyles(isDark bool) {
+	s := newStyles(isDark)
 	m.styles = s
 
-	ts := textinput.DefaultStyles(true)
-	for _, state := range []*textinput.StyleState{&ts.Focused, &ts.Blurred} {
+	ts := textarea.DefaultStyles(isDark)
+	for _, state := range []*textarea.StyleState{&ts.Focused, &ts.Blurred} {
 		state.Text = s.textBase
+		state.CursorLine = s.textBase
+		state.EndOfBuffer = lipgloss.NewStyle()
 		state.Placeholder = styleTextMuted
 		state.Prompt = styleTextAccent
 	}
 	ts.Cursor.Color = colorAccent
-	m.textInput.SetStyles(ts)
+	m.queryInput.SetStyles(ts)
 
 	tbl := table.DefaultStyles()
 	tbl.Header = tbl.Header.
@@ -80,19 +84,24 @@ func (m *Model) applyStyles(s styles) {
 	m.table.SetStyles(tbl)
 }
 
-// newTextInput creates a configured text input component.
-func newTextInput(tableNames []string) textinput.Model {
-	ti := textinput.New()
-	ti.Placeholder = "SQL Query..."
-	ti.Focus()
-	ti.CharLimit = inputCharLimit
-	ti.SetWidth(inputInitialWidth)
+// newQueryInput creates a multiline query editor.
+func newQueryInput(tableNames []string) textarea.Model {
+	input := textarea.New()
+	input.Placeholder = "SQL Query..."
+	input.Prompt = "> "
+	input.ShowLineNumbers = false
+	input.CharLimit = inputCharLimit
+	input.SetWidth(inputInitialWidth)
+	input.SetHeight(inputInitialHeight)
+	input.KeyMap.InsertNewline.SetKeys("alt+enter")
+	input.KeyMap.InsertNewline.SetHelp("alt+enter", "insert newline")
 
 	if len(tableNames) > 0 {
-		ti.SetValue(fmt.Sprintf("SELECT * FROM %s LIMIT %d", tableNames[0], defaultQueryLimit))
+		input.SetValue(fmt.Sprintf("SELECT * FROM %s LIMIT %d", tableNames[0], defaultQueryLimit))
 	}
 
-	return ti
+	input.Focus()
+	return input
 }
 
 // newTable creates a configured table component.
@@ -111,7 +120,7 @@ type initQueryMsg struct{}
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
-		textinput.Blink,
+		textarea.Blink,
 		tea.RequestBackgroundColor,
 		func() tea.Msg { return initQueryMsg{} },
 	)
@@ -123,12 +132,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case initQueryMsg:
-		query := m.textInput.Value()
-		if query != "" {
-			m.executeQuery()
-		}
+		m.executeQuery()
 	case tea.BackgroundColorMsg:
-		m.applyStyles(newStyles(msg.IsDark()))
+		m.applyStyles(msg.IsDark())
 	case tea.WindowSizeMsg:
 		m.handleWindowResize(msg)
 	case tea.KeyPressMsg:
@@ -153,7 +159,7 @@ func (m *Model) updateComponents(msg tea.Msg) []tea.Cmd {
 	m.table, _ = m.table.Update(msg)
 
 	var cmd tea.Cmd
-	m.textInput, cmd = m.textInput.Update(msg)
+	m.queryInput, cmd = m.queryInput.Update(msg)
 	cmds = append(cmds, cmd)
 
 	// Update cell marker when row cursor changes (lightweight, preserves viewport)
@@ -168,8 +174,11 @@ func (m *Model) updateComponents(msg tea.Msg) []tea.Cmd {
 func (m *Model) handleWindowResize(msg tea.WindowSizeMsg) {
 	m.width = msg.Width
 	m.height = msg.Height
-	m.table.SetHeight(msg.Height - tableHeightOffset)
-	m.textInput.SetWidth(msg.Width - inputWidthOffset)
+	// Reserve the table's two header rows and one data row where possible.
+	inputHeight := min(inputInitialHeight, max(1, msg.Height-tableHeightOffset-2))
+	m.table.SetHeight(max(1, msg.Height-tableHeightOffset-(inputHeight-1)))
+	m.queryInput.SetWidth(msg.Width - inputWidthOffset)
+	m.queryInput.SetHeight(inputHeight)
 	m.syncTableView(true)
 }
 
@@ -180,21 +189,16 @@ func (m *Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, true
 
 	case "esc":
-		query := m.textInput.Value()
-		if query != "" {
+		query := m.queryInput.Value()
+		if strings.TrimSpace(query) != "" {
 			m.result = &Result{Query: query}
 		}
 		return nil, true
 
 	case "enter":
-		if m.mode != ModeQuery {
-			return nil, false
+		if m.mode == ModeQuery {
+			m.executeQuery()
 		}
-		query := m.textInput.Value()
-		if query == "" {
-			return nil, false
-		}
-		m.executeQuery()
 		return nil, false
 
 	case "tab":
@@ -212,14 +216,13 @@ func (m *Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 func (m *Model) toggleMode() tea.Cmd {
 	if m.mode == ModeQuery {
 		m.mode = ModeTable
-		m.textInput.Blur()
+		m.queryInput.Blur()
 		m.table.Focus()
 		return nil
 	}
 	m.mode = ModeQuery
 	m.table.Blur()
-	m.textInput.Focus()
-	return textinput.Blink
+	return m.queryInput.Focus()
 }
 
 // handleTableNavigation handles column cursor movement in table mode.
@@ -335,8 +338,8 @@ func Run(db *sql.DB, tableNames, warnings []string) (*Result, error) {
 
 // executeQuery runs the current query and updates the table.
 func (m *Model) executeQuery() {
-	query := m.textInput.Value()
-	if query == "" {
+	query := m.queryInput.Value()
+	if strings.TrimSpace(query) == "" {
 		return
 	}
 
