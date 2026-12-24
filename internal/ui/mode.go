@@ -20,19 +20,6 @@ func (m Mode) Commands() []modeCommand {
 	}
 }
 
-// CommandsHint returns a formatted string of all commands for the mode.
-func (m Mode) CommandsHint() string {
-	cmds := m.Commands()
-	result := ""
-	for i, cmd := range cmds {
-		if i > 0 {
-			result += ", "
-		}
-		result += cmd.String()
-	}
-	return result
-}
-
 var (
 	baseModeCommands = []modeCommand{
 		{key: "Tab", message: "mode"},
@@ -50,8 +37,4 @@ var (
 type modeCommand struct {
 	key     string
 	message string
-}
-
-func (c modeCommand) String() string {
-	return c.key + ": " + c.message
 }

@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Result holds the final query when exiting UI.
@@ -23,6 +24,7 @@ type Model struct {
 	mode       Mode
 	table      table.Model
 	queryInput textarea.Model
+	queryLines int // query lines after wrapping
 	styles     styles
 	err        error
 	width      int
@@ -69,15 +71,20 @@ func (m *Model) applyStyles(isDark bool) {
 		state.CursorLine = s.textBase
 		state.EndOfBuffer = lipgloss.NewStyle()
 		state.Placeholder = styleTextMuted
-		state.Prompt = styleTextAccent
 	}
+	ts.Blurred.Text = s.textBase.Faint(true)
+	ts.Blurred.CursorLine = ts.Blurred.Text
 	ts.Cursor.Color = colorAccent
 	m.queryInput.SetStyles(ts)
 
 	tbl := table.DefaultStyles()
+	// Gap on the right only, so the first column lines up with the query.
+	tbl.Cell = tbl.Cell.Padding(0, columnGap, 0, 0)
 	tbl.Header = tbl.Header.
+		Padding(0, columnGap, 0, 0).
 		BorderStyle(lipgloss.NormalBorder()).
-		BorderForeground(s.colorBase).
+		BorderForeground(colorMuted).
+		Foreground(colorMuted).
 		BorderBottom(true).
 		Bold(false)
 	tbl.Selected = lipgloss.NewStyle()
@@ -88,11 +95,11 @@ func (m *Model) applyStyles(isDark bool) {
 func newQueryInput(tableNames []string) textarea.Model {
 	input := textarea.New()
 	input.Placeholder = "SQL Query..."
-	input.Prompt = "> "
+	input.Prompt = ""
 	input.ShowLineNumbers = false
 	input.CharLimit = inputCharLimit
 	input.SetWidth(inputInitialWidth)
-	input.SetHeight(inputInitialHeight)
+	input.SetHeight(inputMaxHeight)
 	input.KeyMap.InsertNewline.SetKeys("alt+enter")
 	input.KeyMap.InsertNewline.SetHelp("alt+enter", "insert newline")
 
@@ -102,6 +109,36 @@ func newQueryInput(tableNames []string) textarea.Model {
 
 	input.Focus()
 	return input
+}
+
+// refillQueryView scrolls the query editor back when rows below its last line are blank,
+// as after deleting lines or enlarging the terminal. The editor scrolls only to follow
+// the cursor, so the cursor goes to the start and back.
+func (m *Model) refillQueryView() {
+	row, col := m.queryInput.Line(), m.queryInput.Column()
+	m.queryInput.MoveToBegin()
+	for range m.queryLines {
+		if m.queryInput.Line() == row {
+			break
+		}
+		m.queryInput.CursorDown()
+	}
+	m.queryInput.SetCursorColumn(col)
+	m.queryInput.SetHeight(m.queryInput.Height())
+}
+
+// countWrappedLines counts lines the way the query editor wraps them. The editor does not
+// expose this number, so an editor that grows with its content is measured instead.
+func countWrappedLines(text string, width int) int {
+	ruler := textarea.New()
+	ruler.Prompt = ""
+	ruler.ShowLineNumbers = false
+	ruler.CharLimit = 0
+	ruler.MaxHeight = 0
+	ruler.DynamicHeight = true
+	ruler.SetWidth(width)
+	ruler.SetValue(text)
+	return ruler.Height()
 }
 
 // newTable creates a configured table component.
@@ -146,6 +183,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	cmds = append(cmds, m.updateComponents(msg)...)
+	m.queryLines = countWrappedLines(m.queryInput.Value(), m.queryInput.Width())
+	if m.queryInput.ScrollYOffset() > max(0, m.queryLines-m.queryInput.Height()) {
+		m.refillQueryView()
+	}
 
 	return m, tea.Batch(cmds...)
 }
@@ -174,11 +215,13 @@ func (m *Model) updateComponents(msg tea.Msg) []tea.Cmd {
 func (m *Model) handleWindowResize(msg tea.WindowSizeMsg) {
 	m.width = msg.Width
 	m.height = msg.Height
-	// Reserve the table's two header rows and one data row where possible.
-	inputHeight := min(inputInitialHeight, max(1, msg.Height-tableHeightOffset-2))
-	m.table.SetHeight(max(1, msg.Height-tableHeightOffset-(inputHeight-1)))
-	m.queryInput.SetWidth(msg.Width - inputWidthOffset)
+	// Fixed for a given terminal height, so that the table stays put while typing.
+	inputHeight := max(1, min(inputMaxHeight, msg.Height/inputHeightRatio, msg.Height-chromeHeight-minTableHeight))
+	m.queryInput.SetWidth(msg.Width - framePadding)
 	m.queryInput.SetHeight(inputHeight)
+	// A table without a width draws nothing, which would shrink its frame until the first result.
+	m.table.SetWidth(max(1, msg.Width-framePadding))
+	m.table.SetHeight(max(minTableHeight, msg.Height-chromeHeight-inputHeight))
 	m.syncTableView(true)
 }
 
@@ -218,10 +261,12 @@ func (m *Model) toggleMode() tea.Cmd {
 		m.mode = ModeTable
 		m.queryInput.Blur()
 		m.table.Focus()
+		m.syncTableView(false)
 		return nil
 	}
 	m.mode = ModeQuery
 	m.table.Blur()
+	m.syncTableView(false)
 	return m.queryInput.Focus()
 }
 
@@ -241,33 +286,44 @@ func (m *Model) handleTableNavigation(msg tea.KeyPressMsg) {
 		return
 	}
 
-	// Adjust offset and sync view
-	offsetChanged := m.tableState.AdjustOffset(m.visibleColumnCount())
-	m.syncTableView(offsetChanged)
+	m.syncTableView(false)
 }
 
 // syncTableView updates the bubbles table with current state.
-// If rebuildColumns is true, rebuilds both columns and rows (heavier).
-// If false, only updates rows with cell marker (lighter).
+// rebuildColumns is needed when the set or width of the visible columns changes.
+// It also resets the scroll position, as far as the cursor allows.
 func (m *Model) syncTableView(rebuildColumns bool) {
 	if len(m.tableState.Columns()) == 0 {
 		return
 	}
 
 	visibleCols := m.visibleColumnCount()
+	if m.tableState.AdjustOffset(visibleCols) {
+		rebuildColumns = true
+	}
 	start, end := m.tableState.VisibleColumnRange(visibleCols)
 	actualCols := end - start // actual number of columns to display
 	colWidth := m.calculateColumnWidth(actualCols)
 	cursor := m.table.Cursor()
 
-	if rebuildColumns {
-		cols := m.tableState.BuildVisibleColumns(visibleCols, colWidth)
-		m.table.SetRows([]table.Row{})
-		m.table.SetColumns(cols)
-		m.table.SetWidth(len(cols) * (colWidth + columnBorderWidth))
+	cols := m.tableState.BuildVisibleColumns(visibleCols, colWidth)
+	m.stretchLastColumn(cols)
+	for i := range cols {
+		style := lipgloss.NewStyle().Foreground(colorMuted)
+		if m.mode == ModeTable && i == m.tableState.ColCursor()-start {
+			style = styleTextAccent
+		}
+		moreLeft := i == 0 && start > 0
+		moreRight := i == len(cols)-1 && end < len(m.tableState.Columns())
+		cols[i].Title = columnTitle(cols[i], style, moreLeft, moreRight)
 	}
+	if rebuildColumns {
+		m.table.SetRows([]table.Row{})
+		m.table.SetWidth((len(cols)-1)*(colWidth+columnGap) + cols[len(cols)-1].Width + columnGap)
+	}
+	m.table.SetColumns(cols)
 
-	rows := m.tableState.BuildVisibleRows(cursor, visibleCols)
+	rows := m.tableState.BuildVisibleRows(cursor, visibleCols, m.table.Height(), m.cellMarker())
 	m.table.SetRows(rows)
 
 	if rebuildColumns {
@@ -279,12 +335,47 @@ func (m *Model) syncTableView(rebuildColumns bool) {
 	}
 }
 
+// stretchLastColumn gives the last column the width that is left over, so that the
+// table ends at the frame's right edge. The frame cuts off the gap after it.
+func (m *Model) stretchLastColumn(cols []table.Column) {
+	last := &cols[len(cols)-1]
+	if last.Width == maxColumnWidth {
+		return
+	}
+	last.Width = max(last.Width, m.width-framePadding-(len(cols)-1)*(last.Width+columnGap))
+}
+
+// cellMarker returns the marker of the selected cell, styled for the current mode.
+func (m Model) cellMarker() string {
+	if m.mode == ModeTable {
+		return styleTextAccent.Render(cellMarker)
+	}
+	return styleTextMuted.Render(cellMarker)
+}
+
+// columnTitle styles a title, with an accent arrow at the edge of the view while more columns follow.
+func columnTitle(col table.Column, style lipgloss.Style, moreLeft, moreRight bool) string {
+	title, width := col.Title, col.Width
+	var left, right string
+	if moreLeft {
+		left = styleTextAccent.Render(moreLeftMark)
+		title = strings.TrimPrefix(title, " ")
+		width--
+	}
+	if moreRight {
+		right = styleTextAccent.Render(moreRightMark)
+		width--
+		style = style.Width(width)
+	}
+	return left + style.Render(ansi.Truncate(title, width, "…")) + right
+}
+
 // visibleColumnCount returns the number of columns that can fit in the view.
 func (m *Model) visibleColumnCount() int {
 	if m.width == 0 {
 		return maxVisibleCols
 	}
-	count := (m.width - framePadding) / (defaultColumnWidth + columnBorderWidth)
+	count := (m.width - framePadding) / (defaultColumnWidth + columnGap)
 	if count < 1 {
 		return 1
 	}
@@ -299,7 +390,7 @@ func (m *Model) calculateColumnWidth(numCols int) int {
 	if m.width == 0 || numCols == 0 {
 		return defaultColumnWidth
 	}
-	available := m.width - framePadding - (numCols * columnBorderWidth)
+	available := m.width - framePadding - (numCols * columnGap)
 	width := available / numCols
 	if width < minColumnWidth {
 		return minColumnWidth
