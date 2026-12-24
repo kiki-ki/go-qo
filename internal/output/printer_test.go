@@ -96,6 +96,12 @@ func TestPrinter_PrintRows(t *testing.T) {
 			want:   "{\"id\":1,\"id_2\":3,\"id_3\":2,\"id_4\":4}\n",
 		},
 		{
+			name:   "jsonl format keeps names that differ only in case",
+			query:  "SELECT 1 AS id, 2 AS ID",
+			format: output.FormatJSONL,
+			want:   "{\"ID\":2,\"id\":1}\n",
+		},
+		{
 			name:   "csv format keeps the original header",
 			query:  "SELECT 1 AS id, 2 AS id",
 			format: output.FormatCSV,

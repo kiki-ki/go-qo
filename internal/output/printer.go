@@ -128,6 +128,7 @@ func (p *Printer) printTable(columns []string, data [][]any) error {
 
 // uniqueColumnNames renames repeated result columns, such as "id" from both sides
 // of a join, so that formats keyed by column name keep every value.
+// Unlike db.NameSet, it is case-sensitive, because "id" and "ID" are distinct JSON keys.
 func uniqueColumnNames(columns []string) []string {
 	// Reserve every original name before suffixing, so a repeated "id" never
 	// takes "id_2" from a column that already has that name.
