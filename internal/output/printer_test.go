@@ -70,6 +70,44 @@ func TestPrinter_PrintRows(t *testing.T) {
 			want:   "id\tname\n1\tAlice\n2\tBob\n",
 		},
 		{
+			name: "json format keeps columns with the same name",
+			setup: `
+				CREATE TABLE users (id INTEGER, name TEXT);
+				CREATE TABLE logs (id INTEGER, user_id INTEGER);
+				INSERT INTO users VALUES (1, 'Alice');
+				INSERT INTO logs VALUES (99, 1);
+			`,
+			query:  "SELECT * FROM users JOIN logs ON users.id = logs.user_id",
+			format: output.FormatJSON,
+			want: `[
+  {
+    "id": 1,
+    "id_2": 99,
+    "name": "Alice",
+    "user_id": 1
+  }
+]
+`,
+		},
+		{
+			name:   "jsonl format does not reuse an existing column name",
+			query:  "SELECT 1 AS id, 2 AS id, 3 AS id_2, 4 AS id",
+			format: output.FormatJSONL,
+			want:   "{\"id\":1,\"id_2\":3,\"id_3\":2,\"id_4\":4}\n",
+		},
+		{
+			name:   "jsonl format keeps names that differ only in case",
+			query:  "SELECT 1 AS id, 2 AS ID",
+			format: output.FormatJSONL,
+			want:   "{\"ID\":2,\"id\":1}\n",
+		},
+		{
+			name:   "csv format keeps the original header",
+			query:  "SELECT 1 AS id, 2 AS id",
+			format: output.FormatCSV,
+			want:   "id,id\n1,2\n",
+		},
+		{
 			name: "json format with null value",
 			setup: `
 				CREATE TABLE test (id INTEGER, value TEXT);
