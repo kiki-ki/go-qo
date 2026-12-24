@@ -5,11 +5,12 @@ Output demo.gif
 
 Set Shell "zsh"
 Set FontSize 18
+Set FontFamily "Menlo"
 Set Width 1000
 Set Height 640
 Set Padding 24
 Set TypingSpeed 45ms
-Set Theme "GruvboxDarkHard"
+Set Theme {"name": "Github Dark", "black": "#000000", "red": "#f78166", "green": "#56d364", "yellow": "#e3b341", "blue": "#6ca4f8", "magenta": "#db61a2", "cyan": "#2b7489", "white": "#ffffff", "brightBlack": "#4d4d4d", "brightRed": "#f78166", "brightGreen": "#56d364", "brightYellow": "#e3b341", "brightBlue": "#6ca4f8", "brightMagenta": "#db61a2", "brightCyan": "#2b7489", "brightWhite": "#ffffff", "background": "#101216", "foreground": "#8b949e", "selection": "#3b5070", "cursor": "#a5d6ff"}
 Set WindowBar Colorful
 Set BorderRadius 12
 Set Margin 16
