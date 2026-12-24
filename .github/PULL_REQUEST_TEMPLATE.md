@@ -6,11 +6,13 @@ Closes: <!-- Issue URL. Use `Ref:` if the issue should stay open, or delete this
 
 ## Approach
 
-<!-- Key design choices, and why you chose them over the alternatives. Delete this section if there is nothing to add. -->
+<!-- Delete this section if there is nothing to add. -->
+<!-- Key design choices, and why you chose them over the alternatives. -->
 
 ## Impact
 
-<!-- Changes users will notice, such as key bindings, flags or output, and anything that breaks existing behavior. Delete this section if there is none. -->
+<!-- Delete this section if there is nothing to add. -->
+<!-- Changes users will notice, such as key bindings, flags or output, and anything that breaks existing behavior. -->
 
 ## Testing
 
