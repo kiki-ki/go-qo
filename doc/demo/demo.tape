@@ -1,5 +1,4 @@
 # VHS Demo for qo
-# Run: make demo
 
 Output demo.gif
 
@@ -15,14 +14,12 @@ Set WindowBar Colorful
 Set BorderRadius 12
 Set Margin 16
 
-# Open a JSON file and a CSV file together
 Sleep 500ms
 Type "qo data/orders.csv data/users.json"
 Sleep 700ms
 Enter
 Sleep 1.5s
 
-# Look around: rows, then columns
 Ctrl+U
 Type "SELECT * FROM orders"
 Sleep 300ms
@@ -35,7 +32,6 @@ Sleep 500ms
 Right@250ms 7
 Sleep 1.2s
 
-# Write a query across lines
 Tab
 Sleep 400ms
 Ctrl+U
@@ -48,11 +44,9 @@ Sleep 600ms
 Enter
 Sleep 2.5s
 
-# Leave with the result
 Escape
 Sleep 2.5s
 
-# Pipe it
 Type "clear"
 Enter
 Type `cat data/users.json | qo -o table -q "SELECT name FROM tmp WHERE age < 30"`

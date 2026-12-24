@@ -20,17 +20,17 @@ type Result struct {
 
 // Model represents the UI application state.
 type Model struct {
-	db         *sql.DB
-	mode       Mode
-	table      table.Model
-	queryInput textarea.Model
-	queryLines int // query lines after wrapping
-	styles     styles
-	err        error
-	width      int
-	height     int
-	tableNames []string
-	warnings   []string
+	db                *sql.DB
+	mode              Mode
+	table             table.Model
+	queryInput        textarea.Model
+	wrappedQueryLines int
+	styles            styles
+	err               error
+	width             int
+	height            int
+	tableNames        []string
+	warnings          []string
 
 	// Table data state
 	tableState *TableState
@@ -78,7 +78,6 @@ func (m *Model) applyStyles(isDark bool) {
 	m.queryInput.SetStyles(ts)
 
 	tbl := table.DefaultStyles()
-	// Gap on the right only, so the first column lines up with the query.
 	tbl.Cell = s.textBase.Padding(0, columnGap, 0, 0)
 	tbl.Header = tbl.Header.
 		Padding(0, columnGap, 0, 0).
@@ -118,7 +117,7 @@ func newQueryInput(tableNames []string) textarea.Model {
 func (m *Model) refillQueryView() {
 	row, col := m.queryInput.Line(), m.queryInput.Column()
 	m.queryInput.MoveToBegin()
-	for range m.queryLines {
+	for range m.wrappedQueryLines {
 		if m.queryInput.Line() == row {
 			break
 		}
@@ -184,8 +183,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	cmds = append(cmds, m.updateComponents(msg)...)
-	m.queryLines = countWrappedLines(m.queryInput.Value(), m.queryInput.Width())
-	if m.queryInput.ScrollYOffset() > max(0, m.queryLines-m.queryInput.Height()) {
+	m.wrappedQueryLines = countWrappedLines(m.queryInput.Value(), m.queryInput.Width())
+	if m.queryInput.ScrollYOffset() > max(0, m.wrappedQueryLines-m.queryInput.Height()) {
 		m.refillQueryView()
 	}
 
@@ -216,11 +215,10 @@ func (m *Model) updateComponents(msg tea.Msg) []tea.Cmd {
 func (m *Model) handleWindowResize(msg tea.WindowSizeMsg) {
 	m.width = msg.Width
 	m.height = msg.Height
-	// Fixed for a given terminal height, so that the table stays put while typing.
-	inputHeight := max(1, min(inputMaxHeight, msg.Height/inputHeightRatio, msg.Height-chromeHeight-minTableHeight))
+	inputHeight := max(1, min(inputMaxHeight, msg.Height/terminalRowsPerInputRow, msg.Height-chromeHeight-minTableHeight))
 	m.queryInput.SetWidth(msg.Width - framePadding)
 	m.queryInput.SetHeight(inputHeight)
-	// A table without a width draws nothing, which would shrink its frame until the first result.
+	// A table without a width draws no rows, which would shrink its frame until the first result.
 	m.table.SetWidth(max(1, msg.Width-framePadding))
 	m.table.SetHeight(max(minTableHeight, msg.Height-chromeHeight-inputHeight))
 	m.syncTableView(true)
@@ -291,8 +289,6 @@ func (m *Model) handleTableNavigation(msg tea.KeyPressMsg) {
 }
 
 // syncTableView updates the bubbles table with current state.
-// rebuildColumns is needed when the set or width of the visible columns changes.
-// It also resets the scroll position, as far as the cursor allows.
 func (m *Model) syncTableView(rebuildColumns bool) {
 	if len(m.tableState.Columns()) == 0 {
 		return
@@ -336,8 +332,6 @@ func (m *Model) syncTableView(rebuildColumns bool) {
 	}
 }
 
-// stretchLastColumn gives the last column the width that is left over, so that the
-// table ends at the frame's right edge. The frame cuts off the gap after it.
 func (m *Model) stretchLastColumn(cols []table.Column) {
 	last := &cols[len(cols)-1]
 	if last.Width == maxColumnWidth {
@@ -346,7 +340,6 @@ func (m *Model) stretchLastColumn(cols []table.Column) {
 	last.Width = max(last.Width, m.width-framePadding-(len(cols)-1)*(last.Width+columnGap))
 }
 
-// cellMarker returns the marker of the selected cell, styled for the current mode.
 func (m Model) cellMarker() string {
 	if m.mode == ModeTable {
 		return styleTextAccent.Render(cellMarker)
@@ -354,7 +347,6 @@ func (m Model) cellMarker() string {
 	return styleTextMuted.Render(cellMarker)
 }
 
-// columnTitle styles a title, with an accent arrow at the edge of the view while more columns follow.
 func columnTitle(col table.Column, style lipgloss.Style, moreLeft, moreRight bool) string {
 	title, width := col.Title, col.Width
 	var left, right string

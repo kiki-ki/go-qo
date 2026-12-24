@@ -32,8 +32,6 @@ func (m Model) render() string {
 	)
 }
 
-// renderFrame draws the frame of a mode, in the accent color while that mode is active.
-// The right border doubles as a scrollbar. The borders hold the mode name and label.
 func (m Model) renderFrame(mode Mode, content string, thumb scrollThumb, label string) string {
 	borderColor, titleStyle := colorMuted, styleTextMuted
 	if m.mode == mode {
@@ -80,8 +78,6 @@ func (m Model) renderFrame(mode Mode, content string, thumb scrollThumb, label s
 	)
 }
 
-// positionLabel tells how many rows there are, and which one is selected in table mode.
-// Columns are included only while some of them are off screen.
 func (m Model) positionLabel() string {
 	row, totalRows, col, totalCols := m.tableState.Position(max(0, m.table.Cursor()))
 	if totalCols == 0 {
@@ -97,14 +93,10 @@ func (m Model) positionLabel() string {
 	return rows
 }
 
-// scrollThumb is the part of a frame's right border that marks the visible rows.
 type scrollThumb struct {
 	start, size int
 }
 
-// newScrollThumb places a thumb on a track of visible rows. It is empty when all rows fit.
-// It touches an end of the track only when the view is scrolled all the way there,
-// unless the track is too short to leave a gap at both ends.
 func newScrollThumb(visible, total, offset int) scrollThumb {
 	hidden := total - visible
 	if visible <= 0 || hidden <= 0 {
@@ -120,7 +112,7 @@ func newScrollThumb(visible, total, offset int) scrollThumb {
 }
 
 func (m Model) queryThumb() scrollThumb {
-	return newScrollThumb(m.queryInput.Height(), m.queryLines, m.queryInput.ScrollYOffset())
+	return newScrollThumb(m.queryInput.Height(), m.wrappedQueryLines, m.queryInput.ScrollYOffset())
 }
 
 func (m Model) tableThumb() scrollThumb {
@@ -141,13 +133,11 @@ func (m Model) tableOffset() int {
 	return 0
 }
 
-// renderFooter builds the line below the frames with the key hints.
 func (m Model) renderFooter() string {
 	hints := make([]string, 0, len(m.mode.Commands()))
 	for _, cmd := range m.mode.Commands() {
 		hints = append(hints, m.styles.textBase.Render(cmd.key)+" "+styleTextMuted.Render(cmd.message))
 	}
-	// Line up with the content inside the frames.
 	footer := strings.Repeat(" ", framePadding/2) + strings.Join(hints, "   ")
 	if m.width > 0 {
 		footer = lipgloss.NewStyle().MaxWidth(m.width).Render(footer)
@@ -155,7 +145,6 @@ func (m Model) renderFooter() string {
 	return footer
 }
 
-// renderCellDetail returns the full content of the selected cell.
 func (m Model) renderCellDetail() string {
 	colName, value, ok := m.tableState.SelectedCell(max(0, m.table.Cursor()))
 	if !ok {
@@ -168,8 +157,6 @@ func (m Model) renderCellDetail() string {
 	return styleTextAccent.Render(name) + m.styles.textBase.Render(value)
 }
 
-// renderMessage returns the error, or the load warnings while there is no error.
-// Always returns one line to prevent layout shift.
 func (m Model) renderMessage() string {
 	var message string
 	switch {

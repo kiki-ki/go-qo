@@ -15,7 +15,6 @@ import (
 
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-// plainView returns the view without styling.
 func plainView(m tea.Model) string {
 	return ansiPattern.ReplaceAllString(m.(ui.Model).View().Content, "")
 }
@@ -27,7 +26,6 @@ func pressKeys(m tea.Model, keys ...tea.KeyPressMsg) tea.Model {
 	return m
 }
 
-// newWideModel returns a model showing 50 rows of 8 columns in an 80x24 terminal.
 func newWideModel(t *testing.T) tea.Model {
 	t.Helper()
 	const query = "WITH RECURSIVE n(a) AS (SELECT 1 UNION ALL SELECT a+1 FROM n WHERE a < 50) " +
@@ -37,7 +35,6 @@ func newWideModel(t *testing.T) tea.Model {
 	return pressKeys(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 }
 
-// linesWith returns the indexes of the lines that contain text.
 func linesWith(view, text string) []int {
 	var found []int
 	for i, line := range strings.Split(view, "\n") {
@@ -119,7 +116,6 @@ func TestLayout_QueryScrollbar(t *testing.T) {
 
 func TestLayout_QueryScrollbarCountsWrappedLines(t *testing.T) {
 	m, _ := ui.NewModel(setupTestTable(t), nil, nil).Update(tea.WindowSizeMsg{Width: 44, Height: 24})
-	// Two words do not fit on a line, so each one gets its own.
 	m, _ = m.Update(tea.PasteMsg{Content: strings.TrimSpace(strings.Repeat(strings.Repeat("w", 22)+" ", 6))})
 	m = pressKeys(m, slices.Repeat([]tea.KeyPressMsg{{Code: tea.KeyUp}}, 6)...)
 	if got := linesWith(plainView(m), "▌"); len(got) == 0 || got[0] != 1 {
@@ -158,7 +154,6 @@ func TestLayout_TableScrollbar(t *testing.T) {
 		t.Errorf("thumb should end on the last row %v, got lines %v", last, got)
 	}
 	for _, i := range last {
-		// Rows above the cursor keep the space for the marker.
 		if line := strings.Split(plainView(m), "\n")[i-1]; !strings.HasPrefix(line, "│   49 ") {
 			t.Errorf("row above the last one is not aligned: %q", line)
 		}
@@ -271,7 +266,6 @@ func TestLayout_Screens(t *testing.T) {
 ╰───────────────────────────────────────────────── 2 rows ─╯
   Tab mode   Esc output   Enter run   Alt+Enter newline`},
 	} {
-		// The footer is padded with spaces to the frame width.
 		if got := strings.TrimRight(screen.got, " "); got != strings.TrimPrefix(screen.want, "\n") {
 			t.Errorf("%s screen:\n%s\nwant:%s", screen.name, got, screen.want)
 		}
@@ -309,7 +303,7 @@ func TestLayout_AccentMarksActivePosition(t *testing.T) {
 		return []bool{
 			strings.Contains(view, accent+"▶"),
 			regexp.MustCompile(`\x1b\[(1;95|95;1)m TABLE `).MatchString(view),
-			regexp.MustCompile(`\x1b\[95m[^\x1b]*\bf\b`).MatchString(view), // the selected column
+			regexp.MustCompile(`\x1b\[95m[^\x1b]*\bf\b`).MatchString(view),
 		}
 	}
 
@@ -436,7 +430,7 @@ func TestLayout_ValuesStandOutFromLabels(t *testing.T) {
 		}
 
 		base, gray := regexp.QuoteMeta(tc.base), regexp.QuoteMeta(muted)
-		contains(gray + "▶\\x1b\\[m" + base + " 1") // the selected cell
+		contains(gray + "▶\\x1b\\[m" + base + " 1")
 		contains(base + "  Alice")
 		contains(gray + "  name")
 		contains(gray + " TABLE ")

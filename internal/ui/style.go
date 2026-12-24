@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 )
@@ -9,18 +10,14 @@ import (
 // cellMarker is the character used to indicate the selected cell.
 const cellMarker = "▶"
 
-// Marks for columns that are off screen.
 const (
 	moreLeftMark  = "‹"
 	moreRightMark = "›"
 )
 
-// scrollThumbMark replaces the border where the scrollbar thumb is. The left half
-// block ends where the border line runs, so the thumb stays inside the frame.
 const scrollThumbMark = "▌"
 
-// cellGutter fills the marker's place in the other cells, so that values stay put when the cursor moves.
-const cellGutter = "  "
+var cellGutter = strings.Repeat(" ", lipgloss.Width(cellMarker+" "))
 
 // Color palette.
 // Reference: https://www.ditig.com/256-colors-cheat-sheet
@@ -57,24 +54,28 @@ const (
 	minColumnWidth     = 10
 	maxColumnWidth     = 200
 	maxVisibleCols     = 5 // max columns to display at once
-	columnGap          = 2 // blank space after each column
+	columnGap          = 2
 )
 
 // Layout offsets for terminal dimensions.
 const (
-	framePadding      = 4  // left and right borders with their padding
-	frameMinWidth     = 20 // below this the frame follows its content
-	chromeHeight      = 8  // borders of both frames, message line, blank line, info line and footer
-	tableHeaderHeight = 2  // column names and the line below them
+	framePadding      = 4
+	frameMinWidth     = 20
+	frameBorderHeight = 2
+	messageHeight     = 1
+	tableInfoHeight   = 2
+	footerHeight      = 1
+	chromeHeight      = 2*frameBorderHeight + messageHeight + tableInfoHeight + footerHeight
+	tableHeaderHeight = 2
 	minTableHeight    = tableHeaderHeight + 1
 )
 
 // Input component settings.
 const (
-	inputCharLimit    = 1000 // max characters in query input
-	inputInitialWidth = 100  // initial width before window resize
-	inputMaxHeight    = 4    // editor rows on a tall terminal
-	inputHeightRatio  = 6    // terminal rows per editor row
+	inputCharLimit          = 1000 // max characters in query input
+	inputInitialWidth       = 100  // initial width before window resize
+	inputMaxHeight          = 4
+	terminalRowsPerInputRow = 6
 )
 
 // Initial table settings (before data is loaded).
