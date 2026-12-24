@@ -61,7 +61,7 @@ goreleaser-version: ## print the goreleaser version pinned in tools/go.mod
 
 .PHONY: demo
 demo: build ## generate demo GIF
-	cd doc/demo && vhs demo.tape
+	cd doc/demo && PATH="$(CURDIR)/bin:$$PATH" vhs demo.tape
 
 .PHONY: help
 help: ## list up commands

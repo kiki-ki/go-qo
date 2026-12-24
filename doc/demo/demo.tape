@@ -1,81 +1,60 @@
 # VHS Demo for qo
-# Run: vhs demo.tape
+# Run: make demo
 
 Output demo.gif
 
 Set Shell "zsh"
 Set FontSize 18
-Set Width 900
-Set Height 500
-Set Padding 30
-Set TypingSpeed 50ms
+Set Width 1000
+Set Height 640
+Set Padding 24
+Set TypingSpeed 45ms
 Set Theme "GruvboxDarkHard"
 Set WindowBar Colorful
 Set BorderRadius 12
-Set Margin 20
+Set Margin 16
 
-Type "cat data/users.json"
+# Open a JSON file and a CSV file together
+Sleep 500ms
+Type "qo data/orders.csv data/users.json"
+Sleep 700ms
 Enter
-Sleep 1s
+Sleep 1.5s
 
-Type "cat data/users.json | qo"
-Sleep 1s
-Enter
-Sleep 2s
-
+# Look around: rows, then columns
 Ctrl+U
-Type "SELECT name, city"
-Alt+Enter
-Sleep 1.0s
-Type "FROM tmp"
-Alt+Enter
-Sleep 1.0s
-Type "WHERE age >= 30"
+Type "SELECT * FROM orders"
+Sleep 300ms
 Enter
-Sleep 1.5s
-
-Tab
-Sleep 1.5s
-
-Down
-Sleep 500ms
-Right
-Sleep 500ms
-
-Tab
-Sleep 500ms
-Escape
-Sleep 2s
-
-Type "qo data/users.json data/orders.json"
 Sleep 1s
-Enter
-Sleep 2s
+Tab
+Sleep 600ms
+Down@60ms 28
+Sleep 500ms
+Right@250ms 7
+Sleep 1.2s
 
+# Write a query across lines
+Tab
+Sleep 400ms
 Ctrl+U
-Type "SELECT u.name, o.product, o.amount FROM users u JOIN orders o ON u.id = o.user_id"
-Sleep 1.0s
-
+Type "SELECT u.city, SUM(o.price * o.quantity) AS sales"
+Alt+Enter
+Type "FROM orders o JOIN users u ON u.id = o.user_id"
+Alt+Enter
+Type "GROUP BY u.city ORDER BY sales DESC"
+Sleep 600ms
 Enter
-Sleep 1.5s
+Sleep 2.5s
 
-Tab
-Sleep 1.5s
-
-Down
-Sleep 500ms
-Down
-Sleep 500ms
-Right
-Sleep 500ms
-
-Tab
-Sleep 500ms
-
+# Leave with the result
 Escape
-Sleep 2s
+Sleep 2.5s
 
-Type "qo -o table -q 'SELECT name, age, city FROM users ORDER BY age DESC' data/users.json"
-Sleep 1s
+# Pipe it
+Type "clear"
 Enter
-Sleep 3s
+Type `cat data/users.json | qo -o table -q "SELECT name FROM tmp WHERE age < 30"`
+Sleep 600ms
+Enter
+Sleep 3.5s
