@@ -32,7 +32,7 @@ var (
 )
 
 var (
-	styleTextMuted  = lipgloss.NewStyle().Faint(true)
+	styleTextMuted  = lipgloss.NewStyle().Foreground(colorMuted)
 	styleTextAccent = lipgloss.NewStyle().Foreground(colorAccent)
 	styleTextError  = lipgloss.NewStyle().Foreground(colorError)
 )

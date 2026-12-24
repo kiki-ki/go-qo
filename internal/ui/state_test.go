@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"charm.land/bubbles/v2/table"
+	"charm.land/lipgloss/v2"
 
 	"github.com/kiki-ki/go-qo/internal/testutil"
 	"github.com/kiki-ki/go-qo/internal/ui"
@@ -293,7 +294,7 @@ func TestTableState_BuildVisibleRows(t *testing.T) {
 	}
 	s.SetData(cols, rows)
 
-	visible := s.BuildVisibleRows(0, 2, 10, "▶")
+	visible := s.BuildVisibleRows(0, 2, 10, "▶", lipgloss.NewStyle())
 	if len(visible) != 2 {
 		t.Errorf("expected 2 visible rows, got %d", len(visible))
 	}

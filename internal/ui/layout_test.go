@@ -419,3 +419,32 @@ func TestLayout_ErrorIsRed(t *testing.T) {
 		t.Error("the error should be red")
 	}
 }
+
+func TestLayout_ValuesStandOutFromLabels(t *testing.T) {
+	const muted = "\x1b[38;5;244m"
+	for _, tc := range []struct {
+		background, base string
+	}{{"#000000", "\x1b[97m"}, {"#ffffff", "\x1b[30m"}} {
+		m, _ := ui.NewModel(setupTestTable(t), []string{"test"}, nil).Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+		m = pressKeys(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		m, _ = m.Update(tea.BackgroundColorMsg{Color: lipgloss.Color(tc.background)})
+		contains := func(want string) {
+			t.Helper()
+			if view := m.(ui.Model).View().Content; !regexp.MustCompile(want).MatchString(view) {
+				t.Errorf("on %s: no match for %q in:\n%q", tc.background, want, view)
+			}
+		}
+
+		base, gray := regexp.QuoteMeta(tc.base), regexp.QuoteMeta(muted)
+		contains(gray + "▶\\x1b\\[m" + base + " 1") // the selected cell
+		contains(base + "  Alice")
+		contains(gray + "  name")
+		contains(gray + " TABLE ")
+		contains(gray + "Tables: ")
+		contains(gray + "mode")
+
+		m = pressKeys(m, tea.KeyPressMsg{Code: tea.KeyTab})
+		contains(gray + "SELECT")
+		contains("\x1b\\[95m▶\\x1b\\[m" + base + " 1")
+	}
+}

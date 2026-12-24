@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/table"
+	"charm.land/lipgloss/v2"
 
 	"github.com/kiki-ki/go-qo/internal/output"
 )
@@ -103,7 +104,7 @@ func (s *TableState) BuildVisibleColumns(visibleCols, colWidth int) []table.Colu
 // BuildVisibleRows builds the visible columns of all rows, with marker on the selected cell.
 // Only rows within reach of the selected one are prepared for display, because the table
 // draws no others and results can be large.
-func (s *TableState) BuildVisibleRows(selectedRow, visibleCols, reach int, marker string) []table.Row {
+func (s *TableState) BuildVisibleRows(selectedRow, visibleCols, reach int, marker string, style lipgloss.Style) []table.Row {
 	start, end := s.VisibleColumnRange(visibleCols)
 	selectedColInView := s.colCursor - s.colOffset
 
@@ -116,11 +117,12 @@ func (s *TableState) BuildVisibleRows(selectedRow, visibleCols, reach int, marke
 		}
 		visibleRows[i] = make(table.Row, len(visible))
 		for j, value := range visible {
-			gutter := cellGutter
 			if i == selectedRow && j == selectedColInView {
-				gutter = marker + " "
+				// The marker's own color ends the one that the table gives the cell.
+				visibleRows[i][j] = marker + style.Render(" "+value)
+				continue
 			}
-			visibleRows[i][j] = gutter + value
+			visibleRows[i][j] = cellGutter + value
 		}
 	}
 	return visibleRows

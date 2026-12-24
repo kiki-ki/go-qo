@@ -72,14 +72,14 @@ func (m *Model) applyStyles(isDark bool) {
 		state.EndOfBuffer = lipgloss.NewStyle()
 		state.Placeholder = styleTextMuted
 	}
-	ts.Blurred.Text = s.textBase.Faint(true)
+	ts.Blurred.Text = styleTextMuted
 	ts.Blurred.CursorLine = ts.Blurred.Text
 	ts.Cursor.Color = colorAccent
 	m.queryInput.SetStyles(ts)
 
 	tbl := table.DefaultStyles()
 	// Gap on the right only, so the first column lines up with the query.
-	tbl.Cell = tbl.Cell.Padding(0, columnGap, 0, 0)
+	tbl.Cell = s.textBase.Padding(0, columnGap, 0, 0)
 	tbl.Header = tbl.Header.
 		Padding(0, columnGap, 0, 0).
 		BorderStyle(lipgloss.NormalBorder()).
@@ -89,6 +89,7 @@ func (m *Model) applyStyles(isDark bool) {
 		Bold(false)
 	tbl.Selected = lipgloss.NewStyle()
 	m.table.SetStyles(tbl)
+	m.syncTableView(false)
 }
 
 // newQueryInput creates a multiline query editor.
@@ -309,7 +310,7 @@ func (m *Model) syncTableView(rebuildColumns bool) {
 	cols := m.tableState.BuildVisibleColumns(visibleCols, colWidth)
 	m.stretchLastColumn(cols)
 	for i := range cols {
-		style := lipgloss.NewStyle().Foreground(colorMuted)
+		style := styleTextMuted
 		if m.mode == ModeTable && i == m.tableState.ColCursor()-start {
 			style = styleTextAccent
 		}
@@ -323,7 +324,7 @@ func (m *Model) syncTableView(rebuildColumns bool) {
 	}
 	m.table.SetColumns(cols)
 
-	rows := m.tableState.BuildVisibleRows(cursor, visibleCols, m.table.Height(), m.cellMarker())
+	rows := m.tableState.BuildVisibleRows(cursor, visibleCols, m.table.Height(), m.cellMarker(), m.styles.textBase)
 	m.table.SetRows(rows)
 
 	if rebuildColumns {
