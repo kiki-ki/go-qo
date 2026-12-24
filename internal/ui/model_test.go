@@ -104,17 +104,17 @@ func TestModel_ShortTerminalShowsResults(t *testing.T) {
 	}
 }
 
-func TestModel_QueryHeaderFitsNarrowTerminal(t *testing.T) {
+func TestModel_KeyHintsFitNarrowTerminal(t *testing.T) {
 	db := setupTestTable(t)
 	for _, width := range []int{63, 65, 70, 77, 80} {
 		m := ui.NewModel(db, []string{"test"}, nil)
 		updated, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 		updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-		view := updated.View().Content
+		view := plainView(updated)
 		if got := lipgloss.Width(view); got > width {
 			t.Errorf("frame width %d exceeds terminal width %d", got, width)
 		}
-		if width >= 70 && !strings.Contains(view, "Alt+Enter: newline") {
+		if width >= 70 && !strings.Contains(view, "Alt+Enter newline") {
 			t.Errorf("newline shortcut not visible at width %d", width)
 		}
 	}
@@ -215,13 +215,13 @@ func TestModel_CellDetail(t *testing.T) {
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // Execute query
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})   // Switch to TABLE mode
-	view := updated.View().Content
+	view := plainView(updated)
 
 	if !strings.Contains(view, "TABLE") {
 		t.Error("expected TABLE mode indicator")
 	}
-	if !strings.Contains(view, "(1/2, 1/2)") {
-		t.Error("expected cell position in detail")
+	if !strings.Contains(view, "1/2 rows") {
+		t.Error("expected row position in the frame")
 	}
 	if !strings.Contains(view, "id:") {
 		t.Error("expected column name 'id' in cell detail")
@@ -239,24 +239,24 @@ func TestModel_TableNavigation(t *testing.T) {
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // Execute query
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})   // Switch to TABLE mode
 
-	view := updated.View().Content
-	if !strings.Contains(view, "(1/2, 1/2)") {
-		t.Error("expected initial position (1/2, 1/2)")
+	view := plainView(updated)
+	if !strings.Contains(view, "▶ 1") {
+		t.Error("expected the marker on the first cell")
 	}
 
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	view = updated.View().Content
-	if !strings.Contains(view, "(1/2, 2/2)") {
-		t.Error("expected position (1/2, 2/2) after right")
+	view = plainView(updated)
+	if !strings.Contains(view, "▶ Alice") {
+		t.Error("expected the marker on the second column after right")
 	}
 	if !strings.Contains(view, "name:") {
 		t.Error("expected column 'name' after right navigation")
 	}
 
 	updated, _ = updated.Update(tea.KeyPressMsg{Text: "h"})
-	view = updated.View().Content
-	if !strings.Contains(view, "(1/2, 1/2)") {
-		t.Error("expected position (1/2, 1/2) after h")
+	view = plainView(updated)
+	if !strings.Contains(view, "▶ 1") {
+		t.Error("expected the marker on the first cell after h")
 	}
 	if !strings.Contains(view, "id:") {
 		t.Error("expected column 'id' after h navigation")
@@ -299,8 +299,8 @@ func TestModel_ToggleMode(t *testing.T) {
 	db := setupTestTable(t)
 	m := ui.NewModel(db, []string{"test"}, nil)
 
-	view := m.View().Content
-	if !strings.Contains(view, "QUERY") {
+	view := plainView(m)
+	if !strings.Contains(view, "Enter run") {
 		t.Error("expected QUERY mode initially")
 	}
 	if !strings.Contains(view, "Tables:") {
@@ -308,8 +308,8 @@ func TestModel_ToggleMode(t *testing.T) {
 	}
 
 	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	view = updated.View().Content
-	if !strings.Contains(view, "TABLE") {
+	view = plainView(updated)
+	if !strings.Contains(view, "jk/hl move") {
 		t.Error("expected TABLE mode after Tab")
 	}
 	if strings.Contains(view, "Tables:") {
@@ -318,8 +318,8 @@ func TestModel_ToggleMode(t *testing.T) {
 
 	// Tab -> back to QUERY mode
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	view = updated.View().Content
-	if !strings.Contains(view, "QUERY") {
+	view = plainView(updated)
+	if !strings.Contains(view, "Enter run") {
 		t.Error("expected QUERY mode after second Tab")
 	}
 }
@@ -388,5 +388,20 @@ func TestModel_ShowsWarnings(t *testing.T) {
 	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if view := updated.View().Content; !strings.Contains(view, "Warning: "+warning) {
 		t.Errorf("expected warning back after a successful query, got:\n%s", view)
+	}
+}
+
+func TestModel_ShrinkingKeepsSelectedColumnVisible(t *testing.T) {
+	db := setupTestTable(t)
+	m := ui.NewModel(db, []string{"test"}, nil)
+
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	updated, _ = updated.Update(tea.KeyPressMsg{Text: "l", Code: 'l'})
+	updated, _ = updated.Update(tea.WindowSizeMsg{Width: 24, Height: 24})
+
+	if view := updated.View().Content; !strings.Contains(view, "▶") {
+		t.Errorf("selected cell is off screen after shrinking:\n%s", view)
 	}
 }

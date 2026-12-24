@@ -2,13 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-
-	"github.com/kiki-ki/go-qo/internal/output"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // View renders the UI display.
@@ -19,91 +18,159 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) render() string {
-	var b strings.Builder
-
-	parts := []string{
-		m.renderHeader(),
-		m.queryInput.View(),
-		m.renderError(),
-		"",
-		m.table.View(),
-	}
-
+	info := m.renderTableList()
 	if m.mode == ModeTable {
-		parts = append(parts, m.renderCellDetail())
+		info = m.renderCellDetail()
 	}
-	if m.mode == ModeQuery {
-		parts = append(parts, m.renderTableList())
+	query := lipgloss.JoinVertical(lipgloss.Left, m.queryInput.View(), m.renderMessage())
+	result := lipgloss.JoinVertical(lipgloss.Left, m.table.View(), "", info)
+
+	return lipgloss.JoinVertical(lipgloss.Left,
+		m.renderFrame(ModeQuery, query, m.queryThumb(), ""),
+		m.renderFrame(ModeTable, result, m.tableThumb(), m.positionLabel()),
+		m.renderFooter(),
+	)
+}
+
+func (m Model) renderFrame(mode Mode, content string, thumb scrollThumb, label string) string {
+	borderColor, titleStyle := colorMuted, styleTextMuted
+	if m.mode == mode {
+		borderColor, titleStyle = colorAccent, styleTextAccent.Bold(true)
 	}
-
-	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
-
-	b.WriteString("\n")
+	border := lipgloss.RoundedBorder()
 	frame := lipgloss.NewStyle().
-		BorderStyle(lipgloss.NormalBorder()).
-		BorderForeground(m.styles.colorBase).
+		Border(border, false, false, false, true).
+		BorderForeground(borderColor).
 		Padding(0, 1)
-
-	b.WriteString(frame.Render(content))
-	b.WriteString("\n")
-
-	return b.String()
-}
-
-// renderHeader builds the header line with mode and hints.
-func (m Model) renderHeader() string {
-	prefix := fmt.Sprintf(" [%s] ", styleTextAccent.Render(string(m.mode)))
-	hint := m.mode.CommandsHint()
-	if m.mode == ModeQuery && m.width > 0 {
-		// Keep the longer query shortcuts inside the frame on narrow terminals.
-		hint = output.Truncate(hint, max(1, m.width-framePadding-lipgloss.Width(prefix)))
+	if m.width >= frameMinWidth {
+		content = lipgloss.NewStyle().MaxWidth(m.width - framePadding).Render(content)
+		frame = frame.Width(m.width - 1)
 	}
-	return prefix + styleTextMuted.Render(hint)
+	left := frame.Render(content)
+
+	var right []string
+	for row := range lipgloss.Height(left) {
+		if row >= thumb.start && row < thumb.start+thumb.size {
+			right = append(right, scrollThumbMark)
+		} else {
+			right = append(right, border.Right)
+		}
+	}
+
+	line := lipgloss.Width(left) - 1
+	borderStyle := lipgloss.NewStyle().Foreground(borderColor)
+	title := " " + string(mode) + " "
+	top := borderStyle.Render(border.TopLeft+border.Top) + titleStyle.Render(title) +
+		borderStyle.Render(strings.Repeat(border.Top, max(0, line-lipgloss.Width(title)-1))+border.TopRight)
+
+	end := border.BottomRight
+	if label != "" && lipgloss.Width(label)+3 <= line {
+		line -= lipgloss.Width(label) + 3
+		end = " " + styleTextMuted.Render(label) + " " + borderStyle.Render(border.Bottom+border.BottomRight)
+	} else {
+		end = borderStyle.Render(end)
+	}
+	bottom := borderStyle.Render(border.BottomLeft+strings.Repeat(border.Bottom, line)) + end
+	return lipgloss.JoinVertical(lipgloss.Left,
+		top,
+		lipgloss.JoinHorizontal(lipgloss.Top, left, borderStyle.Render(strings.Join(right, "\n"))),
+		bottom,
+	)
 }
 
-// renderCellDetail returns the full content of the selected cell with position info.
+func (m Model) positionLabel() string {
+	row, totalRows, col, totalCols := m.tableState.Position(max(0, m.table.Cursor()))
+	if totalCols == 0 {
+		return ""
+	}
+	rows, cols := fmt.Sprintf("%d rows", totalRows), fmt.Sprintf("%d cols", totalCols)
+	if m.mode == ModeTable && totalRows > 0 {
+		rows, cols = fmt.Sprintf("%d/%s", row, rows), fmt.Sprintf("%d/%s", col, cols)
+	}
+	if totalCols > m.visibleColumnCount() {
+		return cols + ", " + rows
+	}
+	return rows
+}
+
+type scrollThumb struct {
+	start, size int
+}
+
+func newScrollThumb(visible, total, offset int) scrollThumb {
+	hidden := total - visible
+	if visible <= 0 || hidden <= 0 {
+		return scrollThumb{}
+	}
+	size := max(1, visible*visible/total)
+	end := visible - size
+	start := int(math.Round(float64(offset) / float64(hidden) * float64(end)))
+	if offset > 0 && offset < hidden && end >= 2 {
+		start = min(max(start, 1), end-1)
+	}
+	return scrollThumb{start: start, size: size}
+}
+
+func (m Model) queryThumb() scrollThumb {
+	return newScrollThumb(m.queryInput.Height(), m.wrappedQueryLines, m.queryInput.ScrollYOffset())
+}
+
+func (m Model) tableThumb() scrollThumb {
+	thumb := newScrollThumb(m.table.Height(), len(m.tableState.Rows()), m.tableOffset())
+	thumb.start += tableHeaderHeight
+	return thumb
+}
+
+// tableOffset returns how many rows are scrolled past. The table does not expose
+// it, so it is derived from the line where the selected row is drawn.
+func (m Model) tableOffset() int {
+	lines := strings.Split(m.table.View(), "\n")
+	for i, line := range lines[min(tableHeaderHeight, len(lines)):] {
+		if strings.Contains(line, m.cellMarker()) {
+			return max(0, m.table.Cursor()-i)
+		}
+	}
+	return 0
+}
+
+func (m Model) renderFooter() string {
+	hints := make([]string, 0, len(m.mode.Commands()))
+	for _, cmd := range m.mode.Commands() {
+		hints = append(hints, m.styles.textBase.Render(cmd.key)+" "+styleTextMuted.Render(cmd.message))
+	}
+	footer := strings.Repeat(" ", framePadding/2) + strings.Join(hints, "   ")
+	if m.width > 0 {
+		footer = lipgloss.NewStyle().MaxWidth(m.width).Render(footer)
+	}
+	return footer
+}
+
 func (m Model) renderCellDetail() string {
-	rowIdx := m.table.Cursor()
-	if rowIdx < 0 {
-		rowIdx = 0
-	}
-
-	colName, value, ok := m.tableState.SelectedCell(rowIdx)
+	colName, value, ok := m.tableState.SelectedCell(max(0, m.table.Cursor()))
 	if !ok {
-		return m.styles.textBase.Render("\n (no data)")
+		return m.styles.textBase.Render("(no data)")
 	}
-
-	row, totalRows, col, totalCols := m.tableState.Position(rowIdx)
-	pos := fmt.Sprintf("(%d/%d, %d/%d)", row, totalRows, col, totalCols)
-
-	// Calculate available width for value
-	prefix := fmt.Sprintf(" %s %s: ", pos, colName)
-	prefixWidth := utf8.RuneCountInString(prefix)
-	availableWidth := m.width - prefixWidth - cellDetailPadding
-	if availableWidth < cellDetailMinWidth {
-		availableWidth = cellDetailMinWidth
+	name := colName + ": "
+	if m.width > 0 {
+		value = ansi.Truncate(value, max(cellDetailMinWidth, m.width-framePadding-lipgloss.Width(name)), "…")
 	}
-	truncatedValue := output.Truncate(value, availableWidth)
-
-	return m.styles.textBase.Render(fmt.Sprintf("\n%s%s", prefix, truncatedValue))
+	return styleTextAccent.Render(name) + m.styles.textBase.Render(value)
 }
 
-// renderError returns the error view, or the load warnings while there is no
-// error. Always returns one line to prevent layout shift.
-func (m Model) renderError() string {
-	if m.err != nil {
-		return styleTextError.Render(fmt.Sprintf("\nError: %v", m.err))
+func (m Model) renderMessage() string {
+	var message string
+	switch {
+	case m.err != nil:
+		message = strings.ReplaceAll(fmt.Sprintf("Error: %v", m.err), "\n", " ")
+	case len(m.warnings) > 0:
+		// Stays on screen because a query for a renamed column's original name
+		// silently returns the column that kept that name.
+		message = "Warning: " + strings.Join(m.warnings, "; ")
 	}
-	if len(m.warnings) == 0 {
-		return "\n"
+	if width := m.width - framePadding; width > 0 {
+		message = ansi.Truncate(message, width, "…")
 	}
-	// Stays on screen because a query for a renamed column's original name
-	// silently returns the column that kept that name.
-	warning := "Warning: " + strings.Join(m.warnings, "; ")
-	if width := m.width - cellDetailPadding; width > 0 {
-		warning = output.Truncate(warning, width)
-	}
-	return styleTextError.Render("\n" + warning)
+	return styleTextError.Render(message)
 }
 
 // renderTableList returns the list of available tables.
@@ -111,5 +178,5 @@ func (m Model) renderTableList() string {
 	if len(m.tableNames) == 0 {
 		return ""
 	}
-	return m.styles.textBase.Render(fmt.Sprintf("\n Tables: %s", strings.Join(m.tableNames, ", ")))
+	return styleTextMuted.Render("Tables: ") + m.styles.textBase.Render(strings.Join(m.tableNames, ", "))
 }

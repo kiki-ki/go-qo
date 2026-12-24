@@ -47,7 +47,7 @@ func TestModel_AltEnterAddsLineWithoutRunningQuery(t *testing.T) {
 	if result == nil || result.Query != query {
 		t.Fatalf("got %#v, want query %q", result, query)
 	}
-	if view := updated.View().Content; !strings.Contains(view, "Enter: run") || !strings.Contains(view, "Alt+Enter: newline") {
+	if view := plainView(updated); !strings.Contains(view, "Enter run") || !strings.Contains(view, "Alt+Enter newline") {
 		t.Errorf("expected run shortcut in query view")
 	}
 }

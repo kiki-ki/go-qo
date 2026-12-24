@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"charm.land/bubbles/v2/table"
+	"charm.land/lipgloss/v2"
 
 	"github.com/kiki-ki/go-qo/internal/testutil"
 	"github.com/kiki-ki/go-qo/internal/ui"
@@ -273,8 +274,8 @@ func TestTableState_BuildVisibleColumns(t *testing.T) {
 	if len(visible) != 2 {
 		t.Errorf("expected 2 visible columns, got %d", len(visible))
 	}
-	if visible[0].Title != "a" || visible[1].Title != "b" {
-		t.Errorf("expected columns a, b, got %s, %s", visible[0].Title, visible[1].Title)
+	if visible[0].Title != "  a" || visible[1].Title != "  b" {
+		t.Errorf("expected columns a and b behind the marker gutter, got %q, %q", visible[0].Title, visible[1].Title)
 	}
 	if visible[0].Width != 20 {
 		t.Errorf("expected width 20, got %d", visible[0].Width)
@@ -293,7 +294,7 @@ func TestTableState_BuildVisibleRows(t *testing.T) {
 	}
 	s.SetData(cols, rows)
 
-	visible := s.BuildVisibleRows(0, 2)
+	visible := s.BuildVisibleRows(0, 2, 10, "▶", lipgloss.NewStyle())
 	if len(visible) != 2 {
 		t.Errorf("expected 2 visible rows, got %d", len(visible))
 	}

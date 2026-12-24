@@ -2,8 +2,10 @@ package ui
 
 import (
 	"database/sql"
+	"strings"
 
 	"charm.land/bubbles/v2/table"
+	"charm.land/lipgloss/v2"
 
 	"github.com/kiki-ki/go-qo/internal/output"
 )
@@ -64,7 +66,7 @@ func (s *TableState) MoveRight() bool {
 	return false
 }
 
-// AdjustOffset adjusts the column offset to keep cursor visible.
+// AdjustOffset adjusts the column offset to keep cursor visible and the view full.
 // Returns true if the offset changed.
 func (s *TableState) AdjustOffset(visibleCols int) bool {
 	prevOffset := s.colOffset
@@ -73,6 +75,7 @@ func (s *TableState) AdjustOffset(visibleCols int) bool {
 	} else if s.colCursor >= s.colOffset+visibleCols {
 		s.colOffset = s.colCursor - visibleCols + 1
 	}
+	s.colOffset = min(s.colOffset, max(0, len(s.columns)-visibleCols))
 	return s.colOffset != prevOffset
 }
 
@@ -93,36 +96,34 @@ func (s *TableState) BuildVisibleColumns(visibleCols, colWidth int) []table.Colu
 
 	cols := make([]table.Column, numCols)
 	for i, col := range s.columns[start:end] {
-		cols[i] = table.Column{Title: col.Title, Width: colWidth}
+		cols[i] = table.Column{Title: cellGutter + col.Title, Width: colWidth}
 	}
 	return cols
 }
 
-// BuildVisibleRows builds visible rows with cell marker on selected cell.
-func (s *TableState) BuildVisibleRows(selectedRow, visibleCols int) []table.Row {
+// BuildVisibleRows builds the visible columns of all rows, with marker on the selected cell.
+// Only rows within reach of the selected one are prepared for display, because the table
+// draws no others and results can be large.
+func (s *TableState) BuildVisibleRows(selectedRow, visibleCols, reach int, marker string, style lipgloss.Style) []table.Row {
 	start, end := s.VisibleColumnRange(visibleCols)
 	selectedColInView := s.colCursor - s.colOffset
 
 	visibleRows := make([]table.Row, len(s.rows))
 	for i, row := range s.rows {
-		if start >= len(row) {
-			visibleRows[i] = table.Row{}
+		visible := row[min(start, len(row)):min(end, len(row))]
+		if i < selectedRow-reach || i > selectedRow+reach {
+			visibleRows[i] = visible
 			continue
 		}
-
-		rowEnd := end
-		if rowEnd > len(row) {
-			rowEnd = len(row)
+		visibleRows[i] = make(table.Row, len(visible))
+		for j, value := range visible {
+			if i == selectedRow && j == selectedColInView {
+				// The marker's own color ends the one that the table gives the cell.
+				visibleRows[i][j] = marker + style.Render(" "+value)
+				continue
+			}
+			visibleRows[i][j] = cellGutter + value
 		}
-		visibleRow := make(table.Row, rowEnd-start)
-		copy(visibleRow, row[start:rowEnd])
-
-		// Add accent colored marker to selected cell
-		if i == selectedRow && selectedColInView >= 0 && selectedColInView < len(visibleRow) {
-			visibleRow[selectedColInView] = styleTextAccent.Render(cellMarker) + " " + visibleRow[selectedColInView]
-		}
-
-		visibleRows[i] = visibleRow
 	}
 	return visibleRows
 }
@@ -146,6 +147,8 @@ func (s *TableState) Position(rowIdx int) (row, totalRows, col, totalCols int) {
 	return rowIdx + 1, len(s.rows), s.colCursor + 1, len(s.columns)
 }
 
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
+
 // SQLRowsToTableData converts SQL rows to table columns and rows.
 func SQLRowsToTableData(rows *sql.Rows) ([]table.Column, []table.Row, error) {
 	cols, err := rows.Columns()
@@ -155,7 +158,8 @@ func SQLRowsToTableData(rows *sql.Rows) ([]table.Column, []table.Row, error) {
 
 	tCols := make([]table.Column, len(cols))
 	for i, c := range cols {
-		tCols[i] = table.Column{Title: c, Width: defaultColumnWidth}
+		// An expression without an alias is named after its source, line breaks included.
+		tCols[i] = table.Column{Title: lineBreaks.Replace(c), Width: defaultColumnWidth}
 	}
 
 	var tRows []table.Row

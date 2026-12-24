@@ -14,7 +14,7 @@
 2. **"query"** what you need, and get it **"out"** to the pipeline.
 
 <div align="center">
-  <img src="doc/demo/demo.gif" width="640" alt="qo demo: Querying JSON data with SQL in the TUI">
+  <img src="doc/demo/demo.gif" width="640" alt="qo demo: Querying CSV and JSON files with SQL in the TUI">
 </div>
 
 ## Why qo?
