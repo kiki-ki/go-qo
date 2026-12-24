@@ -8,6 +8,12 @@
       "matchDepNames": ["go"],
       "matchDepTypes": ["golang"],
       "rangeStrategy": "bump"
+    },
+    {
+      "description": "v2.16.0 needs gobwas/glob v1, which lacks packages that goreleaser's fileglob imports. Remove once fileglob supports it.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/golangci/golangci-lint/v2"],
+      "allowedVersions": "<2.16.0"
     }
   ]
 }
