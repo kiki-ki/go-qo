@@ -27,6 +27,22 @@ func TestJSONParser_ParseBytes(t *testing.T) {
 			},
 		},
 		{
+			name:     "distinct integers near the signed 64-bit limit",
+			input:    `[{"id":9223372036854775806},{"id":9223372036854775807}]`,
+			wantRows: 2,
+			wantCols: 1,
+			checkValues: func(t *testing.T, data *parser.ParsedData) {
+				if data.Columns[0].Type != parser.TypeInteger {
+					t.Errorf("expected INTEGER, got %v", data.Columns[0].Type)
+				}
+				for i, want := range []int64{9223372036854775806, 9223372036854775807} {
+					if got := data.Rows[i][0]; got != want {
+						t.Errorf("row %d: got %v, want %d", i, got, want)
+					}
+				}
+			},
+		},
+		{
 			name:     "single object",
 			input:    `{"id": 42, "value": 3.14}`,
 			wantRows: 1,
