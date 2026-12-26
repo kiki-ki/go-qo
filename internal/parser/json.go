@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/tidwall/gjson"
 )
@@ -100,13 +101,23 @@ func (p *JSONParser) extractColumns(items []gjson.Result) []Column {
 	return columns
 }
 
+func integerValue(val gjson.Result) (int64, bool) {
+	// Large integer literals can round past MaxInt64 as floats.
+	if n, err := strconv.ParseInt(val.Raw, 10, 64); err == nil {
+		return n, true
+	}
+	// Keep accepting integral decimal and exponent forms.
+	f := val.Float()
+	return int64(f), float64(int64(f)) == f
+}
+
 // inferType infers the DataType from a gjson.Result.
 func (p *JSONParser) inferType(val gjson.Result) DataType {
 	switch val.Type {
 	case gjson.String:
 		return TypeText
 	case gjson.Number:
-		if float64(int64(val.Float())) == val.Float() {
+		if _, ok := integerValue(val); ok {
 			return TypeInteger
 		}
 		return TypeReal
@@ -176,8 +187,8 @@ func (p *JSONParser) extractValue(val gjson.Result) any {
 	case gjson.String:
 		return val.String()
 	case gjson.Number:
-		if float64(int64(val.Float())) == val.Float() {
-			return val.Int()
+		if n, ok := integerValue(val); ok {
+			return n
 		}
 		return val.Float()
 	case gjson.True:
