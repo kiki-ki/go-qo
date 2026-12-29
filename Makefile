@@ -15,7 +15,7 @@ test: ## run all tests
 
 .PHONY: test-coverage
 test-coverage: ## run tests with coverage
-	go test ./... -coverprofile=coverage.out
+	go test ./... -coverpkg=./... -coverprofile=coverage.out
 	go tool cover -html=coverage.out -o coverage.html
 
 .PHONY: fmt

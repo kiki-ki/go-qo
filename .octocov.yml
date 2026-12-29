@@ -1,0 +1,17 @@
+coverage:
+  paths:
+    - coverage.out
+  acceptable: current >= 85%
+  badge:
+    path: coverage.svg
+report:
+  if: is_default_branch
+  datastores:
+    - artifact://${GITHUB_REPOSITORY}
+diff:
+  datastores:
+    - artifact://${GITHUB_REPOSITORY}
+comment:
+  if: is_pull_request
+summary:
+  if: true
