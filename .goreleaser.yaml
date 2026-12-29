@@ -24,6 +24,8 @@ archives:
       - README.md
 
 release:
+  draft: true
+  use_existing_draft: true
   replace_existing_artifacts: true
 
 homebrew_casks:
@@ -42,4 +44,4 @@ homebrew_casks:
           end
 
 changelog:
-  use: github-native
+  disable: true
