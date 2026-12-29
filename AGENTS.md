@@ -22,7 +22,7 @@ Data flows through `internal/` in this order: `input` → `parser` → `db` → 
 
 Merging the PR that release-please opens publishes a release. Do not push tags or edit `CHANGELOG.md` by hand.
 
-The PR title becomes the squashed commit that decides the version: `fix`, `feat` or a breaking `!`. Other types, including Renovate's `chore(deps)`, do not release by themselves. To release a dependency update, title its PR `fix(deps): ...`.
+The PR title becomes the squashed commit that decides the version: `fix`, `feat` or a breaking `!`. `chore`, `ci` and `docs` do not release by themselves, and Renovate uses `chore(deps)`. To release a dependency update, title its PR `fix(deps): ...`.
 
 ## Language
 
