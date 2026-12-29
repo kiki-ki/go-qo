@@ -5,8 +5,23 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that the title is a Conventional Commit
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          grep -qE '^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^)]+\))?!?: .+' <<< "$TITLE"
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -68,7 +83,7 @@ jobs:
   status-check:
     runs-on: ubuntu-latest
     if: always()
-    needs: [test, check, check-releaser]
+    needs: [title, test, check, check-releaser]
     steps:
       - uses: kiki-ki/actions/status-check@e83b7572eeb1e592c8eea0d52460f87ea66987a5 # v1.0.0
         with:
