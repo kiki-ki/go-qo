@@ -59,11 +59,11 @@ jobs:
           go-version-file: go.mod
           cache: false
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        id: tap
+        id: packages
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          repositories: homebrew-tap
+          repositories: homebrew-tap,nur
           permission-contents: write
       - id: goreleaser-version
         run: echo "version=$(make -s goreleaser-version)" >> "$GITHUB_OUTPUT"
@@ -75,7 +75,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GORELEASER_CURRENT_TAG: ${{ needs.release-please.outputs.tag }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ steps.tap.outputs.token }}
+          PACKAGES_GITHUB_TOKEN: ${{ steps.packages.outputs.token }}
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: dist/qo_${{ fromJSON(steps.goreleaser.outputs.metadata).version }}_checksums.txt
