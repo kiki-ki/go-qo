@@ -43,6 +43,36 @@ func TestJSONParser_ParseBytes(t *testing.T) {
 			},
 		},
 		{
+			name:     "integers beyond the signed 64-bit range",
+			input:    `[{"id":9223372036854775807},{"id":9223372036854775808}]`,
+			wantRows: 2,
+			wantCols: 1,
+			checkValues: func(t *testing.T, data *parser.ParsedData) {
+				if data.Columns[0].Type != parser.TypeReal {
+					t.Errorf("expected REAL, got %v", data.Columns[0].Type)
+				}
+				if got, want := data.Rows[1][0], float64(1<<63); got != want {
+					t.Errorf("got %v (%T), want %v", got, got, want)
+				}
+			},
+		},
+		{
+			name:     "integral decimal and exponent forms",
+			input:    `[{"n":1.0},{"n":1e3}]`,
+			wantRows: 2,
+			wantCols: 1,
+			checkValues: func(t *testing.T, data *parser.ParsedData) {
+				if data.Columns[0].Type != parser.TypeInteger {
+					t.Errorf("expected INTEGER, got %v", data.Columns[0].Type)
+				}
+				for i, want := range []int64{1, 1000} {
+					if got := data.Rows[i][0]; got != want {
+						t.Errorf("row %d: got %v, want %d", i, got, want)
+					}
+				}
+			},
+		},
+		{
 			name:     "single object",
 			input:    `{"id": 42, "value": 3.14}`,
 			wantRows: 1,

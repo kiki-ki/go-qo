@@ -108,6 +108,9 @@ func integerValue(val gjson.Result) (int64, bool) {
 	}
 	// Keep accepting integral decimal and exponent forms.
 	f := val.Float()
+	if f < -(1<<63) || f >= 1<<63 {
+		return 0, false
+	}
 	return int64(f), float64(int64(f)) == f
 }
 
