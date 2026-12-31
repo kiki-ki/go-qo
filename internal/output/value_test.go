@@ -83,6 +83,10 @@ func TestNormalizeValue(t *testing.T) {
 		{"float64 whole", float64(5), int64(5)},
 		{"float64 decimal", 3.14, 3.14},
 		{"int", 42, 42},
+		{"text in square brackets", "[INFO] server started", "[INFO] server started"},
+		{"text in curly brackets", "{name} is missing", "{name} is missing"},
+		{"text after JSON", "[1] job done", "[1] job done"},
+		{"bytes in square brackets", []byte("[INFO] ready"), "[INFO] ready"},
 	}
 
 	for _, tt := range tests {
