@@ -32,7 +32,7 @@ homebrew_casks:
   - repository:
       owner: kiki-ki
       name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+      token: "{{ .Env.PACKAGES_GITHUB_TOKEN }}"
     directory: Casks
     homepage: https://github.com/kiki-ki/go-qo
     description: "Query JSON data with SQL"
@@ -45,3 +45,12 @@ homebrew_casks:
 
 changelog:
   disable: true
+
+nix:
+  - repository:
+      owner: kiki-ki
+      name: nur
+      token: "{{ .Env.PACKAGES_GITHUB_TOKEN }}"
+    homepage: https://github.com/kiki-ki/go-qo
+    description: "Query JSON data with SQL"
+    license: mit

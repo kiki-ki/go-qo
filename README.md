@@ -34,6 +34,12 @@ macOS and Linux (amd64/arm64) are supported.
 brew install kiki-ki/tap/qo
 ```
 
+**Nix**
+
+```bash
+nix profile install github:kiki-ki/nur#qo
+```
+
 **Shell (Binary)**
 
 ```bash
