@@ -1,7 +1,7 @@
 package input
 
 import (
-	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,12 +12,6 @@ import (
 
 // stdinArg is the conventional CLI marker asking to read standard input.
 const stdinArg = "-"
-
-var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
-
-func stripBOM(data []byte) []byte {
-	return bytes.TrimPrefix(data, utf8BOM)
-}
 
 // LoaderOptions configures loader behavior.
 type LoaderOptions struct {
@@ -92,22 +86,20 @@ func (l *Loader) LoadStdin(tableName string) (string, error) {
 // LoadReader loads data from an io.Reader into the database.
 // It returns the table name the data was loaded into.
 func (l *Loader) LoadReader(r io.Reader, tableName string) (string, error) {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return "", fmt.Errorf("failed to read input: %w", err)
-	}
+	rec := &readErrRecorder{r: r}
+	tableName = l.tables.Claim(tableName)
 
 	// A reader carries no path, so there is no extension to resolve from.
-	parsed, err := l.parseBytes(data, l.formatFor(""))
-	if err != nil {
-		return "", fmt.Errorf("failed to parse input: %w", err)
+	parseErr, loadErr := l.stream(rec, tableName, l.formatFor(""))
+	if rec.err != nil {
+		return "", fmt.Errorf("failed to read input: %w", rec.err)
 	}
-
-	tableName = l.tables.Claim(tableName)
-	if err := l.load(tableName, parsed); err != nil {
-		return "", fmt.Errorf("failed to load data: %w", err)
+	if parseErr != nil {
+		return "", fmt.Errorf("failed to parse input: %w", parseErr)
 	}
-
+	if loadErr != nil {
+		return "", fmt.Errorf("failed to load data: %w", loadErr)
+	}
 	return tableName, nil
 }
 
@@ -117,15 +109,9 @@ func (l *Loader) LoadFiles(filePaths []string) ([]string, error) {
 	tableNames := make([]string, 0, len(filePaths))
 
 	for _, path := range filePaths {
-		parsed, err := l.parseFile(path)
+		tableName, err := l.loadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse %s: %w", path, err)
-		}
-
-		tableName := l.tables.Claim(db.TableNameFromPath(path))
-
-		if err := l.load(tableName, parsed); err != nil {
-			return nil, fmt.Errorf("failed to load table %s: %w", tableName, err)
+			return nil, err
 		}
 		tableNames = append(tableNames, tableName)
 	}
@@ -133,22 +119,83 @@ func (l *Loader) LoadFiles(filePaths []string) ([]string, error) {
 	return tableNames, nil
 }
 
+func (l *Loader) loadFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse %s: failed to read file %s: %w", path, path, err)
+	}
+	defer func() { _ = file.Close() }()
+
+	rec := &readErrRecorder{r: file}
+	tableName := l.tables.Claim(db.TableNameFromPath(path))
+
+	parseErr, loadErr := l.stream(rec, tableName, l.formatFor(path))
+	if rec.err != nil {
+		return "", fmt.Errorf("failed to parse %s: failed to read file %s: %w", path, path, rec.err)
+	}
+	if parseErr != nil {
+		return "", fmt.Errorf("failed to parse %s: %w", path, parseErr)
+	}
+	if loadErr != nil {
+		return "", fmt.Errorf("failed to load table %s: %w", tableName, loadErr)
+	}
+	return tableName, nil
+}
+
 // Renamed describes each column renamed so far, so callers can warn about it.
 func (l *Loader) Renamed() []string {
 	return l.renamed
 }
 
-func (l *Loader) load(tableName string, parsed *parser.ParsedData) error {
-	renamed := db.UniqueColumns(parsed.Columns)
-	for i, col := range renamed {
-		// SQLite resolves the original name to the column that kept it, so a
-		// query for it would return another column's values without an error.
-		if from := parsed.Columns[i].Name; col.Name != from {
-			l.renamed = append(l.renamed, fmt.Sprintf("column %q in table %s renamed to %q", from, tableName, col.Name))
+type writeError struct {
+	err error
+}
+
+func (e *writeError) Error() string { return e.err.Error() }
+func (e *writeError) Unwrap() error { return e.err }
+
+func (l *Loader) stream(r io.Reader, tableName string, format Format) (parseErr, loadErr error) {
+	writer := l.db.NewTableWriter(tableName)
+	emit := func(batch *parser.Batch) error {
+		if err := writer.WriteBatch(batch.Columns, batch.Rows); err != nil {
+			return &writeError{err: err}
 		}
+		return nil
 	}
-	parsed.Columns = renamed
-	return l.db.LoadData(tableName, parsed)
+
+	switch format {
+	case FormatJSON:
+		parseErr = (&parser.JSONParser{}).Stream(r, emit)
+	case FormatCSV:
+		parseErr = (&parser.CSVParser{
+			Options: parser.CSVOptions{NoHeader: l.options.NoHeader},
+		}).Stream(r, emit)
+	case FormatTSV:
+		parseErr = (&parser.CSVParser{
+			Options: parser.CSVOptions{NoHeader: l.options.NoHeader, Delimiter: '\t'},
+		}).Stream(r, emit)
+	case FormatPSV:
+		parseErr = (&parser.CSVParser{
+			Options: parser.CSVOptions{NoHeader: l.options.NoHeader, Delimiter: '|'},
+		}).Stream(r, emit)
+	default:
+		parseErr = fmt.Errorf("unsupported format: %s", format)
+	}
+
+	if parseErr != nil {
+		_ = writer.Abort()
+		var we *writeError
+		if errors.As(parseErr, &we) {
+			return nil, we.err
+		}
+		return parseErr, nil
+	}
+	if err := writer.Commit(); err != nil {
+		_ = writer.Abort()
+		return nil, err
+	}
+	l.renamed = append(l.renamed, writer.Renamed()...)
+	return nil, nil
 }
 
 // formatFor resolves the format to parse an input with. A forced format applies
@@ -165,28 +212,15 @@ func (l *Loader) formatFor(path string) Format {
 	return FormatJSON
 }
 
-// parseBytes parses byte data based on the format.
-func (l *Loader) parseBytes(data []byte, format Format) (*parser.ParsedData, error) {
-	data = stripBOM(data)
-	switch format {
-	case FormatJSON:
-		return parser.ParseJSONBytes(data)
-	case FormatCSV:
-		return parser.ParseCSVBytes(data, parser.CSVOptions{NoHeader: l.options.NoHeader})
-	case FormatTSV:
-		return parser.ParseCSVBytes(data, parser.CSVOptions{NoHeader: l.options.NoHeader, Delimiter: '\t'})
-	case FormatPSV:
-		return parser.ParseCSVBytes(data, parser.CSVOptions{NoHeader: l.options.NoHeader, Delimiter: '|'})
-	default:
-		return nil, fmt.Errorf("unsupported format: %s", format)
-	}
+type readErrRecorder struct {
+	r   io.Reader
+	err error
 }
 
-// parseFile parses a file based on the format.
-func (l *Loader) parseFile(path string) (*parser.ParsedData, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read file %s: %w", path, err)
+func (r *readErrRecorder) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if err != nil && err != io.EOF && r.err == nil {
+		r.err = err
 	}
-	return l.parseBytes(data, l.formatFor(path))
+	return n, err
 }

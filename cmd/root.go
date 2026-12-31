@@ -76,7 +76,7 @@ func run(cmd *cobra.Command, args []string, opts *options) error {
 		return err
 	}
 
-	database, err := db.New()
+	database, err := db.NewTemp()
 	if err != nil {
 		return fmt.Errorf("failed to initialize database: %w", err)
 	}

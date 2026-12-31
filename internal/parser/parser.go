@@ -26,6 +26,20 @@ func (dt DataType) String() string {
 	}
 }
 
+// WidenType returns the wider type when two types conflict.
+func WidenType(existing, new DataType) DataType {
+	if existing == new || new == TypeNull {
+		return existing
+	}
+	if existing == TypeNull {
+		return new
+	}
+	if (existing == TypeInteger && new == TypeReal) || (existing == TypeReal && new == TypeInteger) {
+		return TypeReal
+	}
+	return TypeText
+}
+
 // Column represents a table column with its name and type.
 type Column struct {
 	Name string

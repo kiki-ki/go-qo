@@ -2,10 +2,14 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
@@ -16,6 +20,9 @@ import (
 // DB wraps sql.DB with additional functionality.
 type DB struct {
 	*sql.DB
+	path      string
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // New creates a new in-memory SQLite database.
@@ -25,6 +32,65 @@ func New() (*DB, error) {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 	return &DB{DB: db}, nil
+}
+
+// NewTemp creates a disk-backed SQLite database in a temporary file. Close
+// removes the file and its SQLite sidecar files.
+func NewTemp() (*DB, error) {
+	file, err := os.CreateTemp("", "qo-*.sqlite")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create temporary database: %w", err)
+	}
+	path := file.Name()
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("failed to create temporary database: %w", err)
+	}
+
+	query := url.Values{}
+	query.Add("_pragma", "journal_mode(OFF)")
+	query.Add("_pragma", "synchronous(OFF)")
+	query.Add("_pragma", "temp_store(FILE)")
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String()
+
+	sqlDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		_ = removeDBFiles(path)
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+	database := &DB{DB: sqlDB, path: path}
+	if err := sqlDB.Ping(); err != nil {
+		_ = database.Close()
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+	return database, nil
+}
+
+// Close closes the database and removes its temporary files, if any.
+func (db *DB) Close() error {
+	db.closeOnce.Do(func() {
+		var errs []error
+		if err := db.DB.Close(); err != nil {
+			errs = append(errs, err)
+		}
+		if db.path != "" {
+			if err := removeDBFiles(db.path); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		db.closeErr = errors.Join(errs...)
+	})
+	return db.closeErr
+}
+
+func removeDBFiles(path string) error {
+	var errs []error
+	for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // LoadData loads parsed data into a table.
@@ -56,6 +122,33 @@ func UniqueColumns(columns []parser.Column) []parser.Column {
 
 func quoteIdentifier(name string) string {
 	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+}
+
+func (db *DB) unusedTableName(base string) (string, error) {
+	for i := 0; ; i++ {
+		name := base
+		if i > 0 {
+			name = fmt.Sprintf("%s_%d", base, i)
+		}
+		var count int
+		err := db.QueryRow(
+			"SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table', 'view') AND lower(name) = lower(?)",
+			name,
+		).Scan(&count)
+		if err != nil {
+			return "", fmt.Errorf("failed to check table name %s: %w", name, err)
+		}
+		if count == 0 {
+			return name, nil
+		}
+	}
+}
+
+func (db *DB) dropTable(name string) error {
+	if _, err := db.Exec("DROP TABLE IF EXISTS " + quoteIdentifier(name)); err != nil {
+		return fmt.Errorf("failed to drop table %s: %w", name, err)
+	}
+	return nil
 }
 
 // createTable creates a table with the given columns.

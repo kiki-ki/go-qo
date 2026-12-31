@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 )
@@ -72,6 +73,134 @@ func (p *CSVParser) ParseBytes(data []byte) (*ParsedData, error) {
 	}, nil
 }
 
+// Stream parses CSV, TSV or PSV from r record by record, emitting batches of
+// raw string values (empty cells become nil). Columns carry the types inferred
+// so far so the database writer can keep widening them as more rows arrive.
+func (p *CSVParser) Stream(r io.Reader, emit func(*Batch) error) error {
+	reader := csv.NewReader(newBufferedReader(r))
+	if p.Options.Delimiter != 0 {
+		reader.Comma = p.Options.Delimiter
+	}
+
+	first, err := reader.Read()
+	if err == io.EOF {
+		return fmt.Errorf("empty CSV data")
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read CSV: %w", err)
+	}
+
+	var header []string
+	var firstData []string
+	if p.Options.NoHeader {
+		header = make([]string, len(first))
+		for i := range header {
+			header[i] = fmt.Sprintf("col%d", i+1)
+		}
+		firstData = first
+	} else {
+		header = first
+	}
+	if len(header) == 0 {
+		return fmt.Errorf("empty CSV header")
+	}
+
+	columns := make([]Column, len(header))
+	for i, name := range header {
+		columns[i] = Column{
+			Name: strings.TrimSpace(name),
+			Type: TypeNull,
+		}
+	}
+
+	var rows [][]any
+	emitted := false
+	flush := func() error {
+		if len(rows) == 0 && emitted {
+			return nil
+		}
+		err := emit(&Batch{
+			Columns: append([]Column(nil), columns...),
+			Rows:    rows,
+		})
+		if err != nil {
+			return err
+		}
+		rows = nil
+		emitted = true
+		return nil
+	}
+
+	addRecord := func(record []string) error {
+		row := make([]any, len(columns))
+		for j := range columns {
+			if j >= len(record) {
+				continue
+			}
+			val := strings.TrimSpace(record[j])
+			if val == "" {
+				continue
+			}
+			columns[j].Type = WidenType(columns[j].Type, classifyCSVValue(val))
+			row[j] = val
+		}
+		rows = append(rows, row)
+		if len(rows) >= StreamBatchSize {
+			return flush()
+		}
+		return nil
+	}
+
+	if firstData != nil {
+		if err := addRecord(firstData); err != nil {
+			return err
+		}
+	}
+	for {
+		record, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("failed to read CSV: %w", err)
+		}
+		if err := addRecord(record); err != nil {
+			return err
+		}
+	}
+	normalize := func() {
+		for i := range columns {
+			if columns[i].Type == TypeNull {
+				columns[i].Type = TypeText
+			}
+		}
+	}
+	if len(rows) > 0 || !emitted {
+		normalize()
+		return flush()
+	}
+	for _, col := range columns {
+		if col.Type == TypeNull {
+			normalize()
+			return emit(&Batch{
+				Columns: append([]Column(nil), columns...),
+				Rows:    nil,
+			})
+		}
+	}
+	return nil
+}
+
+func classifyCSVValue(val string) DataType {
+	if _, err := strconv.ParseInt(val, 10, 64); err == nil {
+		return TypeInteger
+	}
+	if _, err := strconv.ParseFloat(val, 64); err == nil {
+		return TypeReal
+	}
+	return TypeText
+}
+
 // inferColumns infers column types from header and data rows.
 func (p *CSVParser) inferColumns(header []string, rawRows [][]string) []Column {
 	columns := make([]Column, len(header))
@@ -88,14 +217,7 @@ func (p *CSVParser) inferColumns(header []string, rawRows [][]string) []Column {
 
 // inferColumnType infers the type of a column by examining its values.
 func (p *CSVParser) inferColumnType(colIdx int, rawRows [][]string) DataType {
-	if len(rawRows) == 0 {
-		return TypeText
-	}
-
-	hasInteger := false
-	hasReal := false
-	hasText := false
-
+	typ := TypeNull
 	for _, row := range rawRows {
 		if colIdx >= len(row) {
 			continue
@@ -105,35 +227,12 @@ func (p *CSVParser) inferColumnType(colIdx int, rawRows [][]string) DataType {
 		if val == "" {
 			continue // Skip empty values for type inference
 		}
-
-		// Try integer
-		if _, err := strconv.ParseInt(val, 10, 64); err == nil {
-			hasInteger = true
-			continue
-		}
-
-		// Try float
-		if _, err := strconv.ParseFloat(val, 64); err == nil {
-			hasReal = true
-			continue
-		}
-
-		// It's text
-		hasText = true
+		typ = WidenType(typ, classifyCSVValue(val))
 	}
-
-	// Determine final type (widen as needed)
-	if hasText {
+	if typ == TypeNull {
 		return TypeText
 	}
-	if hasReal {
-		return TypeReal
-	}
-	if hasInteger {
-		return TypeInteger
-	}
-
-	return TypeText
+	return typ
 }
 
 // convertRows converts raw string rows to typed values.

@@ -47,31 +47,28 @@ func (p *Printer) PrintRows(rows *sql.Rows) error {
 		return fmt.Errorf("failed to get columns: %w", err)
 	}
 
-	data, err := p.scanRows(rows, len(columns))
-	if err != nil {
-		return err
-	}
-
 	switch p.opts.Format {
 	case FormatJSON:
-		return p.printJSON(uniqueColumnNames(columns), data)
+		return p.printJSON(uniqueColumnNames(columns), rows)
 	case FormatJSONL:
-		return p.printJSONL(uniqueColumnNames(columns), data)
+		return p.printJSONL(uniqueColumnNames(columns), rows)
 	case FormatCSV:
-		return p.printCSV(columns, data, ',')
+		return p.printCSV(columns, rows, ',')
 	case FormatTSV:
-		return p.printCSV(columns, data, '\t')
+		return p.printCSV(columns, rows, '\t')
 	case FormatPSV:
-		return p.printCSV(columns, data, '|')
+		return p.printCSV(columns, rows, '|')
 	default:
+		data, err := p.scanRows(rows, len(columns))
+		if err != nil {
+			return err
+		}
 		return p.printTable(columns, data)
 	}
 }
 
-// Scans all rows into a slice of slices.
-func (p *Printer) scanRows(rows *sql.Rows, numCols int) ([][]any, error) {
-	var result [][]any
-
+// Calls fn once for each scanned and normalized row.
+func (p *Printer) eachRow(rows *sql.Rows, numCols int, fn func([]any) error) error {
 	values := make([]any, numCols)
 	valuePtrs := make([]any, numCols)
 	for i := range values {
@@ -80,20 +77,34 @@ func (p *Printer) scanRows(rows *sql.Rows, numCols int) ([][]any, error) {
 
 	for rows.Next() {
 		if err := rows.Scan(valuePtrs...); err != nil {
-			return nil, fmt.Errorf("failed to scan row: %w", err)
+			return fmt.Errorf("failed to scan row: %w", err)
 		}
 
 		row := make([]any, numCols)
 		for i, val := range values {
 			row[i] = NormalizeValue(val)
 		}
-		result = append(result, row)
+		if err := fn(row); err != nil {
+			return err
+		}
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating rows: %w", err)
+		return fmt.Errorf("error iterating rows: %w", err)
 	}
+	return nil
+}
 
+// Scans all rows into a slice of slices.
+func (p *Printer) scanRows(rows *sql.Rows, numCols int) ([][]any, error) {
+	var result [][]any
+	err := p.eachRow(rows, numCols, func(row []any) error {
+		result = append(result, row)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -163,30 +174,47 @@ func (p *Printer) rowToMap(columns []string, row []any) map[string]any {
 }
 
 // Print result formatted as a JSON.
-func (p *Printer) printJSON(columns []string, data [][]any) error {
-	result := make([]map[string]any, len(data))
-	for i, row := range data {
-		result[i] = p.rowToMap(columns, row)
+func (p *Printer) printJSON(columns []string, rows *sql.Rows) error {
+	first := true
+	err := p.eachRow(rows, len(columns), func(row []any) error {
+		encoded, err := json.MarshalIndent(p.rowToMap(columns, row), "  ", "  ")
+		if err != nil {
+			return err
+		}
+		if first {
+			if _, err := io.WriteString(p.opts.Output, "[\n  "); err != nil {
+				return err
+			}
+			first = false
+		} else {
+			if _, err := io.WriteString(p.opts.Output, ",\n  "); err != nil {
+				return err
+			}
+		}
+		_, err = p.opts.Output.Write(encoded)
+		return err
+	})
+	if err != nil {
+		return err
 	}
-
-	encoder := json.NewEncoder(p.opts.Output)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(result)
+	if first {
+		_, err := io.WriteString(p.opts.Output, "[]\n")
+		return err
+	}
+	_, err = io.WriteString(p.opts.Output, "\n]\n")
+	return err
 }
 
 // Print result formatted as JSON Lines (one JSON object per line).
-func (p *Printer) printJSONL(columns []string, data [][]any) error {
+func (p *Printer) printJSONL(columns []string, rows *sql.Rows) error {
 	encoder := json.NewEncoder(p.opts.Output)
-	for _, row := range data {
-		if err := encoder.Encode(p.rowToMap(columns, row)); err != nil {
-			return err
-		}
-	}
-	return nil
+	return p.eachRow(rows, len(columns), func(row []any) error {
+		return encoder.Encode(p.rowToMap(columns, row))
+	})
 }
 
 // Print result formatted as a CSV (or TSV with tab delimiter).
-func (p *Printer) printCSV(columns []string, data [][]any, delimiter rune) error {
+func (p *Printer) printCSV(columns []string, rows *sql.Rows, delimiter rune) error {
 	w := csv.NewWriter(p.opts.Output)
 	w.Comma = delimiter
 	defer w.Flush()
@@ -195,28 +223,35 @@ func (p *Printer) printCSV(columns []string, data [][]any, delimiter rune) error
 		return fmt.Errorf("failed to write CSV header: %w", err)
 	}
 
-	for _, row := range data {
-		record := make([]string, len(row))
-		for i, val := range row {
-			switch v := val.(type) {
-			case nil:
-				record[i] = ""
-			case map[string]any, []any:
-				// Convert nested objects/arrays back to JSON string
-				b, err := json.Marshal(v)
-				if err != nil {
-					record[i] = fmt.Sprintf("%v", v)
-				} else {
-					record[i] = string(b)
-				}
-			default:
-				record[i] = fmt.Sprintf("%v", v)
-			}
-		}
-		if err := w.Write(record); err != nil {
+	if err := p.eachRow(rows, len(columns), func(row []any) error {
+		if err := w.Write(csvRecord(row)); err != nil {
 			return fmt.Errorf("failed to write CSV row: %w", err)
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 
 	return w.Error()
+}
+
+func csvRecord(row []any) []string {
+	record := make([]string, len(row))
+	for i, val := range row {
+		switch v := val.(type) {
+		case nil:
+			record[i] = ""
+		case map[string]any, []any:
+			// Convert nested objects/arrays back to JSON string
+			b, err := json.Marshal(v)
+			if err != nil {
+				record[i] = fmt.Sprintf("%v", v)
+			} else {
+				record[i] = string(b)
+			}
+		default:
+			record[i] = fmt.Sprintf("%v", v)
+		}
+	}
+	return record
 }
