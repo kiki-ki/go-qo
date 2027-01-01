@@ -45,13 +45,18 @@ func NormalizeValue(val any) any {
 // tryParseJSON attempts to parse a string as a JSON object or array.
 // Returns nil if the string is not valid JSON or is a primitive value.
 func tryParseJSON(s string) any {
-	// gjson.Parse accepts any text that starts with [ or {
 	if !gjson.Valid(s) {
 		return nil
 	}
-	result := gjson.Parse(s)
-	if result.IsObject() || result.IsArray() {
-		return result.Value()
+	decoder := json.NewDecoder(strings.NewReader(s))
+	decoder.UseNumber()
+	var result any
+	if err := decoder.Decode(&result); err != nil {
+		return nil
+	}
+	switch result.(type) {
+	case map[string]any, []any:
+		return result
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package output_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/kiki-ki/go-qo/internal/output"
@@ -123,6 +124,19 @@ func TestNormalizeValue_JSONParsing(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNormalizeValue_JSONParsingExactNumbers(t *testing.T) {
+	input := `{"big":9223372036854775807,"list":[9223372036854775806],"precise":0.12345678901234567890123456789}`
+
+	got := output.NormalizeValue(input)
+	encoded, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal normalized JSON: %v", err)
+	}
+	if string(encoded) != input {
+		t.Errorf("nested JSON numbers changed: got %s, want %s", encoded, input)
 	}
 }
 
