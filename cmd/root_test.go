@@ -237,3 +237,33 @@ func TestRootCmd_InputFormat(t *testing.T) {
 		}
 	})
 }
+
+func TestRootCmd_JSONL(t *testing.T) {
+	t.Parallel()
+
+	path := writeFile(t, "events.jsonl", "{\"id\":1,\"name\":\"Alice\"}\n\n{\"id\":2,\"name\":\"Bob\",\"extra\":true}\n")
+	out, err := runCmd(t, "-q", "SELECT id, name, extra FROM events ORDER BY id", "-o", "csv", path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v (output: %q)", err, out)
+	}
+	if out != "id,name,extra\n1,Alice,\n2,Bob,1\n" {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestRootCmd_RemovesTemporaryDatabase(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+
+	path := writeFile(t, "users.jsonl", "{\"id\":1}\n")
+	if _, err := runCmd(t, "-q", "SELECT * FROM users", path); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("failed to read temp dir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("temporary files left behind: %v", entries)
+	}
+}

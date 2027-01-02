@@ -70,6 +70,16 @@ func TestPrinter_PrintRows(t *testing.T) {
 			want:   "id\tname\n1\tAlice\n2\tBob\n",
 		},
 		{
+			name: "psv format",
+			setup: `
+				CREATE TABLE test (id INTEGER, name TEXT);
+				INSERT INTO test VALUES (1, 'Alice'), (2, 'Bob');
+			`,
+			query:  "SELECT * FROM test ORDER BY id",
+			format: output.FormatPSV,
+			want:   "id|name\n1|Alice\n2|Bob\n",
+		},
+		{
 			name: "json format keeps columns with the same name",
 			setup: `
 				CREATE TABLE users (id INTEGER, name TEXT);
@@ -161,6 +171,34 @@ func TestPrinter_PrintRows(t *testing.T) {
 			want:   "[]\n",
 		},
 		{
+			name:   "jsonl format with empty result",
+			setup:  `CREATE TABLE test (id INTEGER);`,
+			query:  "SELECT * FROM test",
+			format: output.FormatJSONL,
+			want:   "",
+		},
+		{
+			name:   "csv format with empty result",
+			setup:  `CREATE TABLE test (id INTEGER, name TEXT);`,
+			query:  "SELECT * FROM test",
+			format: output.FormatCSV,
+			want:   "id,name\n",
+		},
+		{
+			name:   "tsv format with empty result",
+			setup:  `CREATE TABLE test (id INTEGER, name TEXT);`,
+			query:  "SELECT * FROM test",
+			format: output.FormatTSV,
+			want:   "id\tname\n",
+		},
+		{
+			name:   "psv format with empty result",
+			setup:  `CREATE TABLE test (id INTEGER, name TEXT);`,
+			query:  "SELECT * FROM test",
+			format: output.FormatPSV,
+			want:   "id|name\n",
+		},
+		{
 			name: "json format with nested object",
 			setup: `
 				CREATE TABLE test (id INTEGER, meta TEXT);
@@ -182,6 +220,50 @@ func TestPrinter_PrintRows(t *testing.T) {
   }
 ]
 `,
+		},
+		{
+			name: "json format with multiple nested rows",
+			setup: `
+				CREATE TABLE test (id INTEGER, meta TEXT);
+				INSERT INTO test VALUES
+					(1, '{"name":"Alice","data":[1,2,3]}'),
+					(2, '{"name":"Bob","nested":{"ok":true}}');
+			`,
+			query:  "SELECT * FROM test ORDER BY id",
+			format: output.FormatJSON,
+			want: `[
+  {
+    "id": 1,
+    "meta": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "name": "Alice"
+    }
+  },
+  {
+    "id": 2,
+    "meta": {
+      "name": "Bob",
+      "nested": {
+        "ok": true
+      }
+    }
+  }
+]
+`,
+		},
+		{
+			name: "jsonl format with nested object",
+			setup: `
+				CREATE TABLE test (id INTEGER, meta TEXT);
+				INSERT INTO test VALUES (1, '{"name":"Alice","data":[1,2,3]}');
+			`,
+			query:  "SELECT * FROM test",
+			format: output.FormatJSONL,
+			want:   "{\"id\":1,\"meta\":{\"data\":[1,2,3],\"name\":\"Alice\"}}\n",
 		},
 		{
 			name: "csv format with nested object",

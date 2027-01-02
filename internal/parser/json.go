@@ -1,9 +1,11 @@
 package parser
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strconv"
 
 	"github.com/tidwall/gjson"
@@ -43,6 +45,191 @@ func (p *JSONParser) ParseBytes(data []byte) (*ParsedData, error) {
 	}, nil
 }
 
+// Stream parses JSON or JSON Lines from r, emitting batches of rows. JSON Lines
+// is read line by line without buffering the whole input; standard JSON arrays
+// and multi-line objects fall back to ParseBytes.
+func (p *JSONParser) Stream(r io.Reader, emit func(*Batch) error) error {
+	br := newBufferedReader(r)
+
+	var prefix bytes.Buffer
+	var firstLine []byte
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(line) > 0 {
+			prefix.Write(line)
+			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
+				firstLine = trimmed
+				break
+			}
+		}
+		if err != nil {
+			if err == io.EOF {
+				return fmt.Errorf("empty JSON data")
+			}
+			return err
+		}
+	}
+
+	fallback := false
+	if firstLine[0] == '[' {
+		if !gjson.ValidBytes(firstLine) {
+			fallback = true
+		} else {
+			more, err := hasMoreData(br)
+			if err != nil {
+				return err
+			}
+			// A single standard array expands into one row per element, so it
+			// must keep using the standard parser.
+			fallback = !more
+		}
+	} else if !gjson.ValidBytes(firstLine) {
+		fallback = true
+	}
+
+	if fallback {
+		rest, err := io.ReadAll(br)
+		if err != nil {
+			return err
+		}
+		data := make([]byte, 0, prefix.Len()+len(rest))
+		data = append(data, prefix.Bytes()...)
+		data = append(data, rest...)
+		parsed, err := p.ParseBytes(data)
+		if err != nil {
+			return err
+		}
+		return emit(&Batch{Columns: parsed.Columns, Rows: parsed.Rows})
+	}
+
+	return p.streamJSONLines(br, firstLine, emit)
+}
+
+// hasMoreData reports whether br contains a non-whitespace byte.
+func hasMoreData(br *bufio.Reader) (bool, error) {
+	for {
+		b, err := br.ReadByte()
+		if err != nil {
+			if err == io.EOF {
+				return false, nil
+			}
+			return false, err
+		}
+		switch b {
+		case ' ', '\t', '\r', '\n':
+			continue
+		default:
+			if err := br.UnreadByte(); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+	}
+}
+
+func (p *JSONParser) streamJSONLines(br *bufio.Reader, firstLine []byte, emit func(*Batch) error) error {
+	var columns []Column
+	index := make(map[string]int)
+	var rows [][]any
+	count := 0
+
+	flush := func() error {
+		if len(rows) == 0 {
+			return nil
+		}
+		width := len(columns)
+		for i := range rows {
+			if len(rows[i]) < width {
+				padded := make([]any, width)
+				copy(padded, rows[i])
+				rows[i] = padded
+			}
+		}
+		err := emit(&Batch{
+			Columns: append([]Column(nil), columns...),
+			Rows:    rows,
+		})
+		if err != nil {
+			return err
+		}
+		rows = nil
+		return nil
+	}
+
+	process := func(line []byte) error {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			return nil
+		}
+		if !gjson.ValidBytes(line) {
+			return fmt.Errorf("invalid JSON format")
+		}
+		rows = append(rows, p.streamRow(gjson.ParseBytes(line), &columns, index))
+		count++
+		if len(rows) >= StreamBatchSize && len(columns) > 0 {
+			return flush()
+		}
+		return nil
+	}
+
+	if err := process(firstLine); err != nil {
+		return err
+	}
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(line) > 0 {
+			if perr := process(line); perr != nil {
+				return perr
+			}
+		}
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return err
+		}
+	}
+
+	if count == 0 {
+		return fmt.Errorf("empty JSON data")
+	}
+	if len(columns) == 0 {
+		columns = []Column{{Name: scalarColumnName, Type: TypeText}}
+	}
+	return flush()
+}
+
+func (p *JSONParser) streamRow(item gjson.Result, columns *[]Column, index map[string]int) []any {
+	addKey := func(k string, t DataType) {
+		if idx, exists := index[k]; exists {
+			(*columns)[idx].Type = WidenType((*columns)[idx].Type, t)
+			return
+		}
+		index[k] = len(*columns)
+		*columns = append(*columns, Column{Name: k, Type: t})
+	}
+
+	if !item.IsObject() {
+		addKey(scalarColumnName, p.inferType(item))
+		row := make([]any, len(*columns))
+		row[index[scalarColumnName]] = p.extractValue(item)
+		return row
+	}
+
+	item.ForEach(func(key, value gjson.Result) bool {
+		addKey(key.String(), p.inferType(value))
+		return true
+	})
+	row := make([]any, len(*columns))
+	item.ForEach(func(key, value gjson.Result) bool {
+		if i, ok := index[key.String()]; ok {
+			row[i] = p.extractValue(value)
+		}
+		return true
+	})
+	return row
+}
+
 // parseJSON parses standard JSON format.
 func (p *JSONParser) parseJSON(data []byte) []gjson.Result {
 	result := gjson.ParseBytes(data)
@@ -74,7 +261,7 @@ func (p *JSONParser) extractColumns(items []gjson.Result) []Column {
 
 	addKey := func(k string, t DataType) {
 		if idx, exists := keyMap[k]; exists {
-			columns[idx].Type = p.widenType(columns[idx].Type, t)
+			columns[idx].Type = WidenType(columns[idx].Type, t)
 			return
 		}
 		keyMap[k] = len(columns)
@@ -133,20 +320,6 @@ func (p *JSONParser) inferType(val gjson.Result) DataType {
 	default:
 		return TypeText
 	}
-}
-
-// widenType returns the wider type when two types conflict.
-func (p *JSONParser) widenType(existing, new DataType) DataType {
-	if existing == new || new == TypeNull {
-		return existing
-	}
-	if existing == TypeNull {
-		return new
-	}
-	if (existing == TypeInteger && new == TypeReal) || (existing == TypeReal && new == TypeInteger) {
-		return TypeReal
-	}
-	return TypeText
 }
 
 // extractRows extracts row data from items based on columns.
