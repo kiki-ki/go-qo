@@ -201,6 +201,8 @@ func (p *Printer) printCSV(columns []string, data [][]any, delimiter rune) error
 			switch v := val.(type) {
 			case nil:
 				record[i] = ""
+			case float64:
+				record[i] = formatFloat(v)
 			case map[string]any, []any:
 				// Convert nested objects/arrays back to JSON string
 				b, err := json.Marshal(v)

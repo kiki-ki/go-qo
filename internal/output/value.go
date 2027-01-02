@@ -77,7 +77,7 @@ func FormatValueRaw(val any) string {
 		if float64(int64(v)) == v {
 			s = fmt.Sprintf("%d", int64(v))
 		} else {
-			s = fmt.Sprintf("%g", v)
+			s = formatFloat(v)
 		}
 	case map[string]any, []any:
 		if b, err := json.Marshal(v); err == nil {
@@ -96,6 +96,16 @@ func FormatValueRaw(val any) string {
 	// Compress multiple spaces into one
 	s = multiSpaceRegex.ReplaceAllString(s, " ")
 	return s
+}
+
+// formatFloat writes a float the way the JSON formats do, so that every output
+// format shows the same number. fmt switches to an exponent at 1e+06.
+func formatFloat(v float64) string {
+	b, err := json.Marshal(v)
+	if err != nil { // JSON has no Inf or NaN
+		return fmt.Sprintf("%g", v)
+	}
+	return string(b)
 }
 
 // Truncate shortens a string to maxLen, adding "…" if truncated.
