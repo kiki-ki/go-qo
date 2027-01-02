@@ -102,6 +102,12 @@ func TestPrinter_PrintRows(t *testing.T) {
 			want:   "{\"ID\":2,\"id\":1}\n",
 		},
 		{
+			name:   "csv format writes floats like json",
+			query:  "SELECT 1234567.89 AS a, 0.00001 AS b, 1e300 AS c",
+			format: output.FormatCSV,
+			want:   "a,b,c\n1234567.89,0.00001,1e+300\n",
+		},
+		{
 			name:   "csv format keeps the original header",
 			query:  "SELECT 1 AS id, 2 AS id",
 			format: output.FormatCSV,

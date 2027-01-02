@@ -1,6 +1,7 @@
 package output_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/kiki-ki/go-qo/internal/output"
@@ -18,6 +19,9 @@ func TestFormatValueForDisplay(t *testing.T) {
 		{"int64", int64(100), "100"},
 		{"float64 whole", float64(5), "5"},
 		{"float64 decimal", 3.14, "3.14"},
+		{"float64 large decimal", 1234567.89, "1234567.89"},
+		{"float64 small decimal", 0.00001, "0.00001"},
+		{"float64 infinity", math.Inf(1), "+Inf"},
 		{"bytes", []byte("test"), "test"},
 		{"bool true", true, "true"},
 		{"bool false", false, "false"},
